@@ -5,6 +5,6 @@
 	"name": "BotLab game tests",
 	"environment": "*",
 	"entrypoints": {
-		"fabric-client-gametest": [{"adapter": "kotlin", "value": "dev.botlab.test.BotLabGameTest"}]
+		"fabric-client-gametest": ["dev.botlab.test.BotLabGameTest"]
 	}
 }

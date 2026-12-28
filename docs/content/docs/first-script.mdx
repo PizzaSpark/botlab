@@ -3,22 +3,46 @@ title: Your first script
 description: Write a script and load it into a running game.
 ---
 
-A script is a Kotlin class that implements `Bot`. Its name comes from the class, so `MinerBot` starts with
+A script is a class that implements `Bot`, in Java or Kotlin. Its name comes from the class, so `MinerBot` starts with
 `/bot start miner`.
 
-```kotlin title="MinerBot.kt"
+```java tab="Java"
+import java.util.List;
+
+import dev.botlab.Bot;
+import dev.botlab.Game;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.Blocks;
+
+public class MinerBot implements Bot {
+    @Override
+    public void play(Game game) {
+        while (true) {
+            List<BlockPos> coal = game.findBlocks(16, state -> state.is(Blocks.COAL_ORE));
+            if (coal.isEmpty()) throw game.fail("No coal nearby");
+            game.setStatus("Walking to coal");
+            game.walkNear(coal.getFirst(), 3.5);
+            game.setStatus("Mining");
+            if (!game.breakBlock(coal.getFirst())) throw game.fail("Something is in the way");
+            game.stats.add("Coal");
+        }
+    }
+}
+```
+
+```kotlin tab="Kotlin"
 import dev.botlab.Bot
 import dev.botlab.Game
 import net.minecraft.world.level.block.Blocks
 
 class MinerBot : Bot {
-    override suspend fun Game.play() {
+    override fun play(game: Game) = with(game) {
         while (true) {
-            val coal = findBlocks(16) { it.block == Blocks.COAL_ORE }.firstOrNull() ?: fail("No coal nearby")
+            val coal = findBlocks(16) { it.`is`(Blocks.COAL_ORE) }.firstOrNull() ?: throw fail("No coal nearby")
             status = "Walking to coal"
             walkNear(coal, 3.5)
             status = "Mining"
-            if (breakBlock(coal)) stats.add("Coal") else fail("Something is in the way")
+            if (breakBlock(coal)) stats.add("Coal") else throw fail("Something is in the way")
         }
     }
 }
@@ -28,12 +52,14 @@ The code reads top to bottom. Calls such as `walkNear` pause the script until th
 
 ## Where scripts go
 
-Put them in `src/examples/kotlin`, or keep them outside the repository in your own folder. To do that, create
-`scripts.local.properties` next to `build.gradle`:
+Put them in `src/examples/java` or `src/examples/kotlin`, or keep them outside the repository in your own folder. To do
+that, create `scripts.local.properties` next to `build.gradle`:
 
 ```properties
 bots=../my-bots
 ```
+
+That folder can hold both `.java` and `.kt` files.
 
 ## Load it
 
@@ -47,12 +73,14 @@ Then press **F9** in the game. No restart needed.
 
 The downloaded mod has no scripts in it. To add yours:
 
-1. Run `./gradlew reloadable`.
-2. Copy what's inside `build/classes/kotlin/bots` into `botlab/bots` in your game folder. Keep the folders as they are.
+1. Run `./gradlew scriptsJar`.
+2. Copy `build/my-scripts.jar` into `botlab/bots` in your game folder.
 3. Press **F9**, or start the game.
 
-A jar of compiled scripts in `botlab/bots` works too.
+If any of them are written in Kotlin, install the Fabric Language Kotlin mod too. Without it, BotLab still runs the Java
+ones.
 
 <Callout type="warn">
-A loop must pause somewhere. If it never calls something like `tick()`, `wait()` or `walkTo()`, the game freezes.
+A loop must pause somewhere, with a call like `tick()`, `waitTicks()` or `walkTo()`. The game stands still while a script
+thinks, and BotLab stops a script that runs for 5 seconds without pausing.
 </Callout>

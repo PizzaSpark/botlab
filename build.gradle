@@ -18,6 +18,8 @@ repositories {
 // runtime  everything BotLab can do (aiming, walking, menus, overlay). Reloads while the game runs.
 // bots     scripts: the examples here, plus your own folder named in scripts.local.properties. They
 //          reload with the runtime, and never go into the published jar.
+//
+// BotLab itself is Java. Kotlin is only here to compile scripts written in it.
 def local = new Properties()
 def localFile = file("scripts.local.properties")
 if (localFile.exists()) localFile.withInputStream { local.load(it) }
@@ -27,8 +29,12 @@ sourceSets {
 		compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
 	}
 	bots {
+		java.srcDirs = ["src/examples/java"]
 		kotlin.srcDirs = ["src/examples/kotlin"]
-		if (local.bots) kotlin.srcDir local.bots
+		if (local.bots) {
+			java.srcDir local.bots
+			kotlin.srcDir local.bots
+		}
 		compileClasspath += sourceSets.runtime.output + sourceSets.main.output + sourceSets.main.compileClasspath
 	}
 	test {
@@ -41,7 +47,10 @@ dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
-	implementation "net.fabricmc:fabric-language-kotlin:${project.fabric_kotlin_version}"
+
+	// Only for scripts written in Kotlin.
+	botsCompileOnly "net.fabricmc:fabric-language-kotlin:${project.fabric_kotlin_version}"
+	localRuntime "net.fabricmc:fabric-language-kotlin:${project.fabric_kotlin_version}"
 
 	testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"
 	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
@@ -56,13 +65,13 @@ fabricApi {
 	}
 }
 
-def classesOf = { name -> layout.buildDirectory.dir("classes/kotlin/$name").get().asFile.absolutePath }
+def classesOf = { language, name -> layout.buildDirectory.dir("classes/$language/$name").get().asFile.absolutePath }
 
 loom {
 	runs.configureEach {
 		// In development the game reads the freshly compiled classes, so compiling and reloading is enough.
-		vmArg "-Dbotlab.runtimeDir=${classesOf('runtime')}"
-		vmArg "-Dbotlab.botsDir=${classesOf('bots')}"
+		vmArg "-Dbotlab.runtimeDir=${classesOf('java', 'runtime')}"
+		vmArg "-Dbotlab.botsDir=${classesOf('java', 'bots')}${File.pathSeparator}${classesOf('kotlin', 'bots')}"
 		vmArg "-Dbotlab.control=true"
 		programArgs "--width", "1280", "--height", "720"
 	}
@@ -73,13 +82,22 @@ tasks.matching { it.name in ["runClient", "runClientGameTest"] }.configureEach {
 }
 
 // Starts the built jar in a normal (non-development) game, to check what players will get.
+// Add -PwithKotlin to install Fabric Language Kotlin too, for scripts written in Kotlin.
 tasks.register("runJar", net.fabricmc.loom.task.prod.ClientProductionRunTask) {
-	mods.from configurations.detachedConfiguration(
-		dependencies.create("net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"),
-		dependencies.create("net.fabricmc:fabric-language-kotlin:${project.fabric_kotlin_version}")
-	).tap { transitive = false }
+	def installed = [dependencies.create("net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}")]
+	if (providers.gradleProperty("withKotlin").present) installed << dependencies.create("net.fabricmc:fabric-language-kotlin:${project.fabric_kotlin_version}")
+	// setFrom, not from: Loom would also add our development mods, Kotlin included.
+	mods.setFrom(tasks.named("jar"), configurations.detachedConfiguration(*installed).tap { transitive = false })
 	jvmArgs.add "-Dbotlab.control=true"
 	runDir = file("run/jar")
+}
+
+// Your scripts as one jar, to put in botlab/bots in a normal game folder.
+tasks.register("scriptsJar", Jar) {
+	group = "build"
+	from sourceSets.bots.output
+	archiveFileName = "my-scripts.jar"
+	destinationDirectory = layout.buildDirectory
 }
 
 // Compile everything that can be reloaded into a running game.

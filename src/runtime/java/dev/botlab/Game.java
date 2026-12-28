@@ -1,0 +1,438 @@
+package dev.botlab;
+
+import java.util.Comparator;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
+import java.util.function.ToDoubleFunction;
+import java.util.stream.StreamSupport;
+
+import dev.botlab.loader.BotLabLoader;
+import dev.botlab.loader.PlayerActions;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Options;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Everything a script can see and do. It plays through the same keys, clicks and camera turns a
+ * person uses.
+ *
+ * <p>Methods marked "Waits" take game time: the script pauses there while the game goes on. The
+ * others answer at once.
+ *
+ * <p>A script may read anything from Minecraft directly through {@link #mc}. To <em>change</em>
+ * something BotLab has no method for, wrap it in {@link #onGame}.
+ */
+public final class Game {
+	/** Minecraft itself, for anything BotLab doesn't cover. */
+	public final Minecraft mc = Minecraft.getInstance();
+	/** Counts shown on the panel: {@code stats.add("Harvested")}. */
+	public final Stats stats;
+
+	private final BotRun run;
+
+	Game(BotRun run, Stats stats) {
+		this.run = run;
+		this.stats = stats;
+	}
+
+	public LocalPlayer getPlayer() {
+		run.checkAbandoned();
+		if (mc.player == null) throw new BotFailed("Not in a world");
+		return mc.player;
+	}
+
+	public ClientLevel getLevel() {
+		run.checkAbandoned();
+		if (mc.level == null) throw new BotFailed("Not in a world");
+		return mc.level;
+	}
+
+	/** What the panel says the bot is doing. */
+	public String getStatus() {
+		return stats.getStatus();
+	}
+
+	public void setStatus(String status) {
+		stats.setStatus(status);
+	}
+
+	// ------------------------------------------------------------ time
+
+	/** Waits one game tick (1/20 second). Every loop needs this or another waiting call. */
+	public void tick() {
+		run.tick();
+	}
+
+	/** Waits this many ticks. */
+	public void waitTicks(int ticks) {
+		for (int i = 0; i < ticks; i++) tick();
+	}
+
+	/** Waits until something is true, for at most this many ticks. Returns whether it happened. */
+	public boolean waitFor(int ticks, BooleanSupplier done) {
+		for (int i = 0; i < ticks; i++) {
+			if (done.getAsBoolean()) return true;
+			tick();
+		}
+		return done.getAsBoolean();
+	}
+
+	/** Ends the script and shows the reason. Write {@code throw game.fail("why")}. */
+	public BotFailed fail(String message) {
+		throw new BotFailed(message);
+	}
+
+	/** Shows a message in your own chat. Nobody else sees it. */
+	public void say(String text) {
+		onGame(() -> BotLabLoader.say(text));
+	}
+
+	/** Runs something on the game's own thread, which clicks, menus and screens need. */
+	public void onGame(Runnable action) {
+		run.onGame(() -> {
+			action.run();
+			return null;
+		});
+	}
+
+	// ------------------------------------------------------------ world
+
+	/** The block at a position. */
+	public BlockState block(BlockPos pos) {
+		return getLevel().getBlockState(pos);
+	}
+
+	/** The block space the player's feet are in. Farmland is slightly low, hence the nudge up. */
+	public BlockPos getFeet() {
+		LocalPlayer player = getPlayer();
+		return BlockPos.containing(player.getX(), player.getY() + 0.2, player.getZ());
+	}
+
+	/** Matching blocks around the player, up to 4 above or below, nearest first. */
+	public List<BlockPos> findBlocks(int radius, Predicate<BlockState> matches) {
+		return findBlocks(radius, 4, matches);
+	}
+
+	/** Matching blocks around the player, nearest first. */
+	public List<BlockPos> findBlocks(int radius, int height, Predicate<BlockState> matches) {
+		BlockPos here = getFeet();
+		return BlockPos.betweenClosedStream(here.offset(-radius, -height, -radius), here.offset(radius, height, radius))
+				.filter(pos -> matches.test(block(pos)))
+				.map(BlockPos::immutable)
+				.sorted(Comparator.comparingDouble(pos -> pos.distSqr(here)))
+				.toList();
+	}
+
+	/** Items on the ground, nearest first. */
+	public List<ItemEntity> droppedItems(double radius) {
+		LocalPlayer player = getPlayer();
+		return StreamSupport.stream(getLevel().entitiesForRendering().spliterator(), false)
+				.filter(ItemEntity.class::isInstance).map(ItemEntity.class::cast)
+				.filter(item -> item.isAlive() && item.distanceTo(player) < radius)
+				.sorted(Comparator.comparingDouble(item -> item.distanceTo(player)))
+				.toList();
+	}
+
+	/** The middle of a block space. */
+	public Vec3 center(BlockPos pos) {
+		return Vec3.atCenterOf(pos);
+	}
+
+	/** Middle of the block's visible shape. */
+	private Vec3 aimPoint(BlockPos pos, @Nullable Direction face) {
+		VoxelShape shape = block(pos).getShape(getLevel(), pos);
+		if (shape.isEmpty()) return center(pos);
+		AABB box = shape.bounds();
+		Vec3 middle = box.getCenter();
+		return new Vec3(pos.getX() + middle.x, pos.getY() + (face == Direction.UP ? box.maxY : middle.y), pos.getZ() + middle.z);
+	}
+
+	// ------------------------------------------------------------ camera
+
+	@Nullable
+	private Supplier<Vec3> lookAt;
+	private long lastFrame;
+
+	/** Called for every drawn frame, so the camera moves smoothly at any frame rate. */
+	void onFrame() {
+		long now = System.nanoTime();
+		double seconds = Math.clamp((now - lastFrame) / 1e9, 0, 0.05);
+		lastFrame = now;
+		if (lookAt == null || mc.gui.screen() != null) return;
+		LocalPlayer player = getPlayer();
+		Vec3 d = lookAt.get().subtract(player.getEyePosition());
+		double yaw = Angles.wrap(Angles.yaw(d.x, d.z) - player.getYRot());
+		double pitch = Angles.pitch(d.x, d.y, d.z) - player.getXRot();
+		// turn() takes mouse movement, which Minecraft scales by 0.15.
+		player.turn(Angles.step(yaw, seconds) / 0.15, Angles.step(pitch, seconds) / 0.15);
+	}
+
+	/** Keeps turning smoothly towards a point until told otherwise. The point may move. */
+	public void look(Supplier<Vec3> point) {
+		lookAt = point;
+	}
+
+	/** Leaves the camera where it is. */
+	public void stopLooking() {
+		lookAt = null;
+	}
+
+	/** The block under the crosshair, or null if none is in reach. */
+	@Nullable
+	public BlockHitResult getCrosshair() {
+		return mc.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK ? hit : null;
+	}
+
+	/** Waits. Turns until the crosshair is on the block. False if something is in the way. */
+	public boolean aimAt(BlockPos pos) {
+		return aimAt(pos, null);
+	}
+
+	/** Waits. Turns until the crosshair is on this side of the block. False if something is in the way. */
+	public boolean aimAt(BlockPos pos, @Nullable Direction face) {
+		look(() -> aimPoint(pos, face));
+		return waitFor(30, () -> {
+			BlockHitResult hit = getCrosshair();
+			return hit != null && hit.getBlockPos().equals(pos) && (face == null || hit.getDirection() == face);
+		});
+	}
+
+	// ------------------------------------------------------------ hands
+
+	/** Waits. Breaks a block the way a player does. Returns whether it's gone. */
+	public boolean breakBlock(BlockPos pos) {
+		Block before = block(pos).getBlock();
+		if (!aimAt(pos)) return false;
+		onGame(() -> ((PlayerActions) mc).botlab$attack());
+		tick();
+		if (block(pos).getBlock() != before) return true;
+		try {
+			holdAttack(true);
+			return waitFor(200, () -> block(pos).getBlock() != before);
+		} finally {
+			holdAttack(false);
+		}
+	}
+
+	/** Holds or lets go of the attack key (left click). */
+	public void holdAttack(boolean down) {
+		mc.options.keyAttack.setDown(down);
+	}
+
+	/** Waits. Right-clicks a block with whatever is in hand. False if something is in the way. */
+	public boolean useOn(BlockPos pos) {
+		return useOn(pos, null);
+	}
+
+	/** Waits. Right-clicks one side of a block. False if something is in the way. */
+	public boolean useOn(BlockPos pos, @Nullable Direction face) {
+		if (!aimAt(pos, face)) return false;
+		onGame(() -> ((PlayerActions) mc).botlab$use());
+		tick();
+		return true;
+	}
+
+	// ------------------------------------------------------------ items
+
+	/** Every inventory slot, hotbar first. Empty slots are empty stacks. */
+	public List<ItemStack> getItems() {
+		return getPlayer().getInventory().getNonEquipmentItems();
+	}
+
+	/** How many of an item the player carries. */
+	public int count(Item item) {
+		return getItems().stream().filter(stack -> stack.is(item)).mapToInt(ItemStack::getCount).sum();
+	}
+
+	/** How many inventory slots are empty. */
+	public int getFreeSlots() {
+		return (int) getItems().stream().filter(ItemStack::isEmpty).count();
+	}
+
+	/** Waits. Puts an item in hand, moving it to the hotbar if needed. False if there is none. */
+	public boolean hold(Item item) {
+		LocalPlayer player = getPlayer();
+		if (player.getMainHandItem().is(item)) return true;
+		List<ItemStack> items = getItems();
+		int slot = 0;
+		while (slot < items.size() && !items.get(slot).is(item)) slot++;
+		if (slot == items.size()) return false;
+		int from = slot;
+		onGame(() -> {
+			Inventory inventory = player.getInventory();
+			if (Inventory.isHotbarSlot(from)) {
+				inventory.setSelectedSlot(from);
+			} else {
+				int hotbar = inventory.getSuitableHotbarSlot();
+				mc.gameMode.handleContainerInput(player.inventoryMenu.containerId, from, hotbar, ContainerInput.SWAP, player);
+				inventory.setSelectedSlot(hotbar);
+			}
+		});
+		tick();
+		return player.getMainHandItem().is(item);
+	}
+
+	/** Waits. Walks to a chest, barrel or similar and opens it. */
+	public void open(BlockPos pos) {
+		walkNear(pos, 3.5);
+		LocalPlayer player = getPlayer();
+		if (!useOn(pos)) throw fail("Can't get a clear look at the chest at " + pos.toShortString());
+		if (!waitFor(60, () -> player.containerMenu != player.inventoryMenu)) throw fail("The chest at " + pos.toShortString() + " didn't open");
+		waitTicks(5);
+	}
+
+	/** Waits. Shift-clicks matching stacks into the open container. Returns how many items moved. */
+	public int deposit(Predicate<ItemStack> matches) {
+		LocalPlayer player = getPlayer();
+		AbstractContainerMenu menu = player.containerMenu;
+		int moved = 0;
+		for (Slot slot : menu.slots) {
+			ItemStack stack = slot.getItem();
+			if (slot.container != player.getInventory() || stack.isEmpty() || !matches.test(stack)) continue;
+			int before = stack.getCount();
+			onGame(() -> mc.gameMode.handleContainerInput(menu.containerId, slot.index, 0, ContainerInput.QUICK_MOVE, player));
+			waitTicks(3);
+			if (player.containerMenu != menu) throw fail("The chest closed while storing");
+			moved += before - slot.getItem().getCount();
+		}
+		return moved;
+	}
+
+	/** Waits. Closes the open container. */
+	public void close() {
+		onGame(() -> getPlayer().closeContainer());
+		waitTicks(3);
+	}
+
+	// ------------------------------------------------------------ walking
+
+	private boolean isOpen(Cell c) {
+		BlockPos pos = new BlockPos(c.x(), c.y(), c.z());
+		BlockState state = block(pos);
+		return state.getCollisionShape(getLevel(), pos).isEmpty() && state.getFluidState().isEmpty();
+	}
+
+	private boolean canStand(Cell c) {
+		if (!isOpen(c) || !isOpen(c.plus(0, 1, 0))) return false;
+		BlockPos below = new BlockPos(c.x(), c.y() - 1, c.z());
+		VoxelShape shape = block(below).getCollisionShape(getLevel(), below);
+		if (shape.isEmpty()) return false;
+		AABB box = shape.bounds();
+		return box.maxY > 0.8 && box.maxY <= 1 && box.getXsize() > 0.8 && box.getZsize() > 0.8;
+	}
+
+	private static Cell cell(BlockPos pos) {
+		return new Cell(pos.getX(), pos.getY(), pos.getZ());
+	}
+
+	/** Waits. Finds a route on foot and walks it: up one block, down three. Fails if there is none. */
+	public void walkTo(BlockPos pos) {
+		Cell goal = cell(pos);
+		walk(pos, c -> PathFinder.distance(c, goal), goal::equals);
+	}
+
+	/** Waits. Walks until the block is within reach of the player's eyes. */
+	public void walkNear(BlockPos pos, double reach) {
+		Vec3 target = center(pos);
+		LocalPlayer player = getPlayer();
+		if (player.getEyePosition().distanceTo(target) <= reach) return;
+		double eyeHeight = player.getEyeHeight();
+		ToDoubleFunction<Cell> eyes = c -> new Vec3(c.x() + 0.5, c.y() + eyeHeight, c.z() + 0.5).distanceTo(target);
+		// Aim for a little closer than asked: the player stops near the middle of a block, not on it.
+		walk(pos, c -> Math.max(0, eyes.applyAsDouble(c) - reach), c -> eyes.applyAsDouble(c) <= reach - 0.4);
+	}
+
+	private void walk(BlockPos to, ToDoubleFunction<Cell> distance, Predicate<Cell> isGoal) {
+		String name = "(" + to.toShortString() + ")";
+		for (int attempt = 0; attempt < 4; attempt++) {
+			List<Cell> path = new PathFinder(this::canStand, this::isOpen).find(cell(getFeet()), distance, isGoal);
+			if (path == null) throw fail("No way to walk to " + name);
+			if (follow(path)) return;
+		}
+		throw fail("Got stuck walking to " + name);
+	}
+
+	/** Walks a route. False if the player got stuck or pushed off it. */
+	private boolean follow(List<Cell> path) {
+		LocalPlayer player = getPlayer();
+		int last = path.size() - 1;
+		int index = Math.min(1, last);
+		int stuck = 0;
+		try {
+			while (index <= last) {
+				Cell step = path.get(index);
+				double dx = step.x() + 0.5 - player.getX();
+				double dz = step.z() + 0.5 - player.getZ();
+				double away = Math.hypot(dx, dz);
+				if (away < (index == last ? 0.3 : 0.45) && player.getY() > step.y() - 0.4 && player.getY() < step.y() + 0.6) {
+					index++;
+					continue;
+				}
+				if (away > 2.5) return false;
+
+				Cell ahead = path.get(Math.min(index + 2, last));
+				if (Math.hypot(ahead.x() + 0.5 - player.getX(), ahead.z() + 0.5 - player.getZ()) > 1) {
+					look(() -> new Vec3(ahead.x() + 0.5, ahead.y() + 0.9, ahead.z() + 0.5));
+				} else {
+					stopLooking();
+				}
+				Set<Move> keys = Angles.keys(player.getYRot(), Angles.yaw(dx, dz));
+				if (step.y() > player.getY() + 0.6 && player.onGround() && away < 1.3) keys.add(Move.JUMP);
+				press(keys);
+				double x = player.getX();
+				double z = player.getZ();
+				tick();
+				stuck = Math.hypot(player.getX() - x, player.getZ() - z) < 0.02 ? stuck + 1 : 0;
+				if (stuck > 30) return false;
+			}
+			return true;
+		} finally {
+			release();
+		}
+	}
+
+	/** Holds exactly these movement keys, and lets go of the others. */
+	public void press(Move... keys) {
+		Set<Move> held = EnumSet.noneOf(Move.class);
+		held.addAll(List.of(keys));
+		press(held);
+	}
+
+	private void press(Set<Move> keys) {
+		Options options = mc.options;
+		options.keyUp.setDown(keys.contains(Move.FORWARD));
+		options.keyDown.setDown(keys.contains(Move.BACK));
+		options.keyLeft.setDown(keys.contains(Move.LEFT));
+		options.keyRight.setDown(keys.contains(Move.RIGHT));
+		options.keyJump.setDown(keys.contains(Move.JUMP));
+	}
+
+	/** Lets go of every key. */
+	public void release() {
+		press();
+		holdAttack(false);
+		mc.options.keyUse.setDown(false);
+	}
+}

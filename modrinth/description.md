@@ -1,6 +1,6 @@
-Script your own player in Kotlin, and reload your scripts while the game runs.
+Script your own player in Java or Kotlin, and reload your scripts while the game runs.
 
-**You write the scripts.** BotLab is a tool for people who can write a little Kotlin. [The docs](https://botlab-docs.vercel.app) show how to
+**You write the scripts.** BotLab is a tool for people who can write a little Java or Kotlin, or have a coding agent that can. [The docs](https://botlab-docs.vercel.app) show how to
 set up, write a first script and load it.
 
 ## Features
@@ -12,6 +12,6 @@ set up, write a first script and load it.
 - **Plays like a player:** normal keys, clicks and smooth camera turns. No flying, speed or seeing through walls.
 - **A panel** with what the script is doing, its counts and the rate per hour. Every run is logged.
 - **Bring your own scripts:** put compiled scripts in `botlab/bots` in your game folder and press F9. BotLab ships no
-  ready-made bots.
+  ready-made bots. Scripts written in Kotlin need the Fabric Language Kotlin mod.
 
 **Many servers ban automation.** Use it in singleplayer, on your own server, or where the owner has said yes.

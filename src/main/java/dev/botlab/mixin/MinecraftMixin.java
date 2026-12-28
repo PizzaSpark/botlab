@@ -37,12 +37,12 @@ public abstract class MinecraftMixin implements PlayerActions {
 	/** Once per drawn frame, just before Minecraft applies the player's own mouse movement. */
 	@Inject(method = "runTick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/MouseHandler;handleAccumulatedMovement()V"))
 	private void botlab$frame(boolean advanceGameTime, CallbackInfo ci) {
-		BotLabLoader.INSTANCE.onFrame();
+		BotLabLoader.onFrame();
 	}
 
 	/** Lets a bot hold the attack key while the game window isn't focused. */
 	@Redirect(method = "handleKeybinds", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/MouseHandler;isMouseGrabbed()Z"))
 	private boolean botlab$grabbed(MouseHandler mouse) {
-		return mouse.isMouseGrabbed() || BotLabLoader.INSTANCE.getBotRunning();
+		return mouse.isMouseGrabbed() || BotLabLoader.isBotRunning();
 	}
 }

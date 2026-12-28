@@ -1,7 +1,7 @@
 {
   "slug": "botlab",
   "title": "BotLab",
-  "summary": "Script your own player in Kotlin, and reload your scripts while the game runs.",
+  "summary": "Script your own player in Java or Kotlin, and reload your scripts while the game runs.",
   "categories": ["utility"],
   "additional_categories": [],
   "license": "MIT",
@@ -18,7 +18,7 @@
       {
         "loader": "fabric",
         "channel": "release",
-        "dependencies": {"fabric-api": "required", "fabric-language-kotlin": "required"}
+        "dependencies": {"fabric-api": "required", "fabric-language-kotlin": "optional"}
       }
     ]
   },
