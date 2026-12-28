@@ -8,3 +8,6 @@ This site is built with [Fumadocs](https://fumadocs.dev) on TanStack Start. The 
 - Changing the theme and colors: https://fumadocs.dev/docs/ui/theme.md
 - Upgrading Fumadocs: https://fumadocs.dev/docs/tanstack-start/upgrade.md
 - Other tasks: https://fumadocs.dev/llms.txt lists every docs page.
+
+Don't link to `/llms.txt` or `/llms-full.txt` from a page: Vercel's build follows the link and fails. Check with
+`VERCEL=1 pnpm build` before pushing.
