@@ -62,6 +62,9 @@ fabricApi {
 		modId = "botlab-test"
 		enableGameTests = false
 		enableClientGameTests = true
+		// The game test also starts a real server, which needs you to agree to https://aka.ms/MinecraftEULA
+		// by putting eula=true in scripts.local.properties. Without it, that part is skipped.
+		eula = local.eula == "true"
 	}
 }
 
@@ -89,7 +92,18 @@ tasks.register("runJar", net.fabricmc.loom.task.prod.ClientProductionRunTask) {
 	// setFrom, not from: Loom would also add our development mods, Kotlin included.
 	mods.setFrom(tasks.named("jar"), configurations.detachedConfiguration(*installed).tap { transitive = false })
 	jvmArgs.add "-Dbotlab.control=true"
+	// Add -Pjoin=localhost:25599 to join a server right away.
+	if (providers.gradleProperty("join").present) programArgs.addAll "--quickPlayMultiplayer", providers.gradleProperty("join").get()
 	runDir = file("run/jar")
+}
+
+// Starts the built jar on a normal Fabric server, in run/server. Needs the EULA agreement in its eula.txt.
+tasks.register("runServerJar", net.fabricmc.loom.task.prod.ServerProductionRunTask) {
+	installerVersion = "1.1.1"
+	loaderVersion = project.loader_version
+	minecraftVersion = project.minecraft_version
+	mods.setFrom(tasks.named("jar"), configurations.detachedConfiguration(dependencies.create("net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}")).tap { transitive = false })
+	runDir = file("run/server")
 }
 
 // Your scripts as one jar, to put in botlab/bots in a normal game folder.

@@ -18,7 +18,7 @@ A client-side Fabric mod for Minecraft Java Edition **26.3**. [Read the docs](ht
   your running game.
 - **Control from a terminal** when you run the game from this repository, with `botctl.py`.
 
-**Many servers ban automation.** Use it in singleplayer, on your own server, or where the owner has said yes.
+**Scripts only run where they're allowed:** in your own worlds, and on servers that turn them on. [How servers do that](https://botlab-docs.vercel.app/docs/servers)
 
 ## Requirements
 
@@ -38,6 +38,7 @@ Fabric Loader 0.20.1+ and Fabric API. Scripts written in Kotlin also need Fabric
 ./gradlew build                # the jar, in build/libs
 ./gradlew runClientGameTest    # the in-game test
 ./gradlew runJar               # try the built jar in a normal game
+./gradlew runServerJar         # try the built jar on a normal server
 ```
 
 ## License
