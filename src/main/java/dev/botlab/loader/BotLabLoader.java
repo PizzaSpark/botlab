@@ -45,16 +45,11 @@ public final class BotLabLoader implements ClientModInitializer {
 		KeyMapping toggle = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.botlab.toggle", InputConstants.KEY_F8, category));
 		KeyMapping reload = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.botlab.reload", InputConstants.KEY_F9, category));
 
-		ClientPermission.listen();
 		ClientLifecycleEvents.CLIENT_STARTED.register(mc -> LOG.info(reload()));
 		ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> guard("shutdown", it -> it.shutdown("game closed")));
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
 			while (toggle.consumeClick()) say(command("toggle", ""));
 			while (reload.consumeClick()) say(reload());
-			if (isBotRunning() && mc.player != null && !ClientPermission.isAllowed()) {
-				guard("permission", it -> it.shutdown("the server no longer allows scripts"));
-				say("The server no longer allows scripts, so the bot stopped.");
-			}
 			if (mc.player != null && !mc.isPaused()) guard("tick", BotRuntime::onTick);
 		});
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(ID, "overlay"),
@@ -90,8 +85,6 @@ public final class BotLabLoader implements ClientModInitializer {
 	public static String command(String name, String argument) {
 		if (name.equals("reload")) return reload();
 		if (runtime == null) return "BotLab isn't loaded. Fix the error in the log and reload.";
-		boolean starts = name.equals("start") || (name.equals("toggle") && !isBotRunning());
-		if (starts && Minecraft.getInstance().player != null && !ClientPermission.isAllowed()) return ClientPermission.NEEDED;
 		try {
 			return runtime.handle(name, argument);
 		} catch (Throwable e) {

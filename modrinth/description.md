@@ -14,7 +14,4 @@ set up, write a first script and load it.
 - **Bring your own scripts:** put compiled scripts in `botlab/bots` in your game folder and press F9. BotLab ships no
   ready-made bots. Scripts written in Kotlin need the Fabric Language Kotlin mod.
 
-**Scripts only run where they're allowed:** in your own worlds, and on servers that turn them on. [How servers do that](https://botlab-docs.vercel.app/docs/servers)
-
-A server has to opt in: BotLab won't start a script there until the server tells it scripts are allowed. There is no
-setting to skip this.
+**Many servers ban automation.** Use it in singleplayer, on your own server, or where the owner has said yes.

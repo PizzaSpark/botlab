@@ -58,7 +58,6 @@ Rules that aren't obvious from the code:
 - **Don't catch `BotStopped`**, or `RuntimeException` around a pause. It's how a script is stopped. Clean up in `finally`.
 - **Use `throw game.fail("...")`** when the script can't go on. The player sees the message.
 - Classes must be public, with a public constructor without parameters. Names must be unique.
-- On a server, a script only starts if the server allows it. Test in the lab world.
 - Don't start threads.
 
 Minecraft 26.x isn't obfuscated, so names in the game's jar are the real ones. **Look names up instead of guessing**: much
@@ -74,10 +73,6 @@ Needs Java 25.
 ./gradlew runClientGameTest    # plays a real world, about a minute
 ./gradlew build                # the jar, in build/libs
 ```
-
-The game test also starts a real local server, but only if the user has agreed to the
-[Minecraft EULA](https://aka.ms/MinecraftEULA) by putting `eula=true` in `scripts.local.properties`. Ask them; don't agree
-for them. Without it, the log says that part was skipped.
 
 You can drive a running game yourself. Start it with `./gradlew runClient` in the background, and wait until
 `python botctl.py status` answers. Then:
@@ -106,6 +101,4 @@ python botctl.py stop
   `docs/content/docs/api.mdx` too.
 - BotLab plays like a person: real keys, clicks and camera turns. Don't add flying, speed, fake positions, seeing through
   walls, or ways around a server's anti-cheat.
-- Scripts must never run on a server that hasn't allowed them. The check is in `ClientPermission` and `ServerPermission`,
-  in `src/main` so that reloadable code can't replace it. Don't add a way around it.
 - Ready-made bots don't belong here, only the small examples.

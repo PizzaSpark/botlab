@@ -1,47 +1,10 @@
 ---
 title: Playing on servers
-description: Scripts only run on servers that allow them.
+description: Check the rules before you run a script on a server.
 ---
 
-Scripts always run in your own worlds. On any other server, BotLab won't start one until **the server** says scripts are
-allowed. There is no setting to skip this.
-
-If a server hasn't allowed them, `/bot start` tells you so. If it takes the permission back, a running script stops. Each
-time you join, BotLab waits for the server to say yes again.
-
-Even where scripts are allowed, follow the server's rules.
-
-## Allow scripts on your server
-
-### Fabric
-
-1. Put BotLab and Fabric API in the server's `mods` folder, and start the server.
-2. Join once. This creates `config/botlab-server.properties`.
-3. Set `allow-scripts=true` in that file, and join again.
-
-Installing BotLab isn't enough by itself: it stays off until you change that line.
-
-### Plugins and other mods
-
-Send the player a plugin message on the channel `botlab:allow`, holding one byte: `1` to allow scripts, `0` to stop them.
-You can send it at any time, and only to the players you choose. On Paper:
-
-```java
-@Override
-public void onEnable() {
-    getServer().getMessenger().registerOutgoingPluginChannel(this, "botlab:allow");
-    getServer().getPluginManager().registerEvents(this, this);
-}
-
-@EventHandler
-public void onChannel(PlayerRegisterChannelEvent event) {
-    if (event.getChannel().equals("botlab:allow")) {
-        event.getPlayer().sendPluginMessage(this, "botlab:allow", new byte[] {1});
-    }
-}
-```
-
-## How it plays
+Many servers ban automation of any kind, and you can lose your account there for it. Run scripts in singleplayer, on
+your own server, or where the owner has said yes.
 
 BotLab plays through normal movement, clicks and camera turns. It doesn't fly, speed up, fake positions or see through
 walls, and it does nothing to hide itself.
