@@ -1,0 +1,42 @@
+# BotLab
+
+Script your own player in Kotlin, and reload your scripts while the game runs.
+
+A client-side Fabric mod for Minecraft Java Edition **26.3**. [Read the docs](https://botlab-docs.vercel.app)
+
+## Features
+
+- **Scripts that read top to bottom:** `walkTo`, `breakBlock`, `useOn`, `open` and `deposit` pause your script, not the
+  game.
+- **Reload without restarting:** scripts, and most of BotLab itself, load again in the running game. If the new version
+  can't load, the old one keeps going.
+- **Plays like a player:** normal keys, clicks and smooth camera turns. No flying, speed or seeing through walls.
+- **A panel** with what the script is doing, its counts and the rate per hour. Every run is logged.
+- **Bring your own scripts:** put compiled scripts in `botlab/bots` in your game folder and press F9. BotLab ships no
+  ready-made bots.
+- **Control from a terminal** when you run the game from this repository, with `botctl.py`.
+
+**Many servers ban automation.** Use it in singleplayer, on your own server, or where the owner has said yes.
+
+## Requirements
+
+Fabric Loader 0.20.1+, Fabric API, and Fabric Language Kotlin.
+
+## Development
+
+- `src/main`: the loader, which holds the hooks into Minecraft. Changes need a game restart.
+- `src/runtime`: everything BotLab can do. Reloads while the game runs.
+- `src/examples`: the example script. Yours can live elsewhere: put `bots=<folder>` in
+  `scripts.local.properties`.
+
+```
+./gradlew runClient            # start the game
+./gradlew reloadable           # compile what can be reloaded, then press F9 in the game
+./gradlew build                # the jar, in build/libs
+./gradlew runClientGameTest    # the in-game test
+./gradlew runJar               # try the built jar in a normal game
+```
+
+## License
+
+MIT

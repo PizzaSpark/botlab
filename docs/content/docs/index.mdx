@@ -1,0 +1,47 @@
+---
+title: Get started
+description: Set up BotLab and run the example script.
+---
+
+BotLab runs scripts that play your own character: walking, aiming, breaking, using, and moving items. It ships no
+ready-made bots. The repository has one small example.
+
+## What you need
+
+- Minecraft **26.3** with Fabric Loader 0.20.1 or newer
+- Fabric API and Fabric Language Kotlin
+- Java 25, to build it
+
+## Run it
+
+To write scripts, work from the repository: it has the example and builds your code. Clone the [repository](https://github.com/PizzaSpark/botlab), then start the game from it:
+
+```sh
+./gradlew runClient
+```
+
+At the title screen, open a flat practice world with cheats on. In a second terminal:
+
+```sh
+python botctl.py lab
+```
+
+Drop a few items on the ground, step back, and type in chat:
+
+```
+/bot start collect
+```
+
+Your character walks to each item and picks it up. The panel in the corner shows what it's doing.
+
+## In the game
+
+| Do this | To |
+| --- | --- |
+| `/bot list` | See your scripts |
+| `/bot start <name>` | Start one. Only one runs at a time |
+| `/bot stop` or **F8** | Stop it. F8 again restarts the last one |
+| `/bot status` | See what it has done |
+| `/bot reload` or **F9** | Load your changes |
+
+Both keys can be changed in Minecraft's Controls.

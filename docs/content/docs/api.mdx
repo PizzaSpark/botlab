@@ -1,0 +1,57 @@
+---
+title: What scripts can do
+description: Everything available inside play().
+---
+
+Calls marked **waits** pause the script until they're done. The rest answer at once.
+
+## Time
+
+| Call | What it does |
+| --- | --- |
+| `tick()` | **Waits** one game tick (1/20 second) |
+| `wait(ticks)` | **Waits** that many ticks |
+| `waitFor(ticks) { ... }` | **Waits** until the condition is true. Returns false if time runs out |
+| `fail("why")` | Ends the script and shows the reason |
+
+## Looking around
+
+| Call | What it does |
+| --- | --- |
+| `player`, `level`, `mc` | Minecraft's own objects, for anything BotLab doesn't cover |
+| `block(pos)` | The block at a position |
+| `findBlocks(radius) { ... }` | Matching blocks, nearest first |
+| `droppedItems(radius)` | Items on the ground, nearest first |
+| `feet` | The block space you're standing in |
+
+## Moving and aiming
+
+| Call | What it does |
+| --- | --- |
+| `walkTo(pos)` | **Waits.** Finds a route on foot and walks it, up one block and down three |
+| `walkNear(pos, reach)` | **Waits.** Walks until the block is within reach |
+| `aimAt(pos)` | **Waits.** Turns smoothly to a block. Returns false if something is in the way |
+| `look { point }`, `stopLooking()` | Keeps turning towards a point, or stops |
+
+## Blocks
+
+| Call | What it does |
+| --- | --- |
+| `breakBlock(pos)` | **Waits.** Aims and breaks it. Returns whether it's gone |
+| `useOn(pos, face)` | **Waits.** Right-clicks it with the item in hand |
+
+## Items
+
+| Call | What it does |
+| --- | --- |
+| `count(item)`, `freeSlots`, `items` | What you carry |
+| `hold(item)` | **Waits.** Puts an item in your hand. Returns false if you have none |
+| `open(pos)`, `close()` | **Waits.** Walks to a chest and opens it, or closes it |
+| `deposit { ... }` | **Waits.** Shift-clicks matching stacks into the open chest. Returns how many items moved |
+
+## The panel
+
+Set `status` to say what the script is doing, and count things with `stats.add("Harvested")`. The panel works out the
+rate per hour.
+
+Every run is also saved as one line in `botlab/runs.jsonl`: how long it ran, its counts, and why it ended.

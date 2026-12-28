@@ -1,0 +1,29 @@
+{
+  "slug": "botlab",
+  "title": "BotLab",
+  "summary": "Script your own player in Kotlin, and reload your scripts while the game runs.",
+  "categories": ["utility"],
+  "additional_categories": [],
+  "license": "MIT",
+  "client_side": "required",
+  "server_side": "unsupported",
+  "environment": "client_only",
+  "source_url": "https://github.com/PizzaSpark/botlab",
+  "issues_url": "https://github.com/PizzaSpark/botlab/issues",
+  "wiki_url": "https://botlab-docs.vercel.app",
+  "icon": {"file": "src/main/resources/assets/botlab/icon.png", "upload": true},
+  "release": {
+    "game_versions": ["26.3"],
+    "builds": [
+      {
+        "loader": "fabric",
+        "channel": "release",
+        "dependencies": {"fabric-api": "required", "fabric-language-kotlin": "required"}
+      }
+    ]
+  },
+  "disclosures": {"ai_content": ["code"]},
+  "gallery": [
+    {"file": "gallery/1-collect.png", "title": "The example script", "description": "Walking around a wall to fetch diamonds, with the panel in the corner."}
+  ]
+}

@@ -1,0 +1,133 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+	id 'org.jetbrains.kotlin.jvm' version "${kotlin_version}"
+}
+
+version = project.mod_version
+group = project.maven_group
+
+base {
+	archivesName = project.archives_base_name
+}
+
+repositories {
+	mavenCentral()
+}
+
+// main     the loader: hooks into Minecraft. The only part that needs a game restart to change.
+// runtime  everything BotLab can do (aiming, walking, menus, overlay). Reloads while the game runs.
+// bots     scripts: the examples here, plus your own folder named in scripts.local.properties. They
+//          reload with the runtime, and never go into the published jar.
+def local = new Properties()
+def localFile = file("scripts.local.properties")
+if (localFile.exists()) localFile.withInputStream { local.load(it) }
+
+sourceSets {
+	runtime {
+		compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+	}
+	bots {
+		kotlin.srcDirs = ["src/examples/kotlin"]
+		if (local.bots) kotlin.srcDir local.bots
+		compileClasspath += sourceSets.runtime.output + sourceSets.main.output + sourceSets.main.compileClasspath
+	}
+	test {
+		compileClasspath += sourceSets.runtime.output
+		runtimeClasspath += sourceSets.runtime.output
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+	implementation "net.fabricmc:fabric-language-kotlin:${project.fabric_kotlin_version}"
+
+	testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"
+	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+fabricApi {
+	configureTests {
+		createSourceSet = true
+		modId = "botlab-test"
+		enableGameTests = false
+		enableClientGameTests = true
+	}
+}
+
+def classesOf = { name -> layout.buildDirectory.dir("classes/kotlin/$name").get().asFile.absolutePath }
+
+loom {
+	runs.configureEach {
+		// In development the game reads the freshly compiled classes, so compiling and reloading is enough.
+		vmArg "-Dbotlab.runtimeDir=${classesOf('runtime')}"
+		vmArg "-Dbotlab.botsDir=${classesOf('bots')}"
+		vmArg "-Dbotlab.control=true"
+		programArgs "--width", "1280", "--height", "720"
+	}
+}
+
+tasks.matching { it.name in ["runClient", "runClientGameTest"] }.configureEach {
+	dependsOn "runtimeClasses", "botsClasses"
+}
+
+// Starts the built jar in a normal (non-development) game, to check what players will get.
+tasks.register("runJar", net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+	mods.from configurations.detachedConfiguration(
+		dependencies.create("net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"),
+		dependencies.create("net.fabricmc:fabric-language-kotlin:${project.fabric_kotlin_version}")
+	).tap { transitive = false }
+	jvmArgs.add "-Dbotlab.control=true"
+	runDir = file("run/jar")
+}
+
+// Compile everything that can be reloaded into a running game.
+tasks.register("reloadable") {
+	group = "build"
+	dependsOn "runtimeClasses", "botsClasses"
+}
+
+test {
+	useJUnitPlatform()
+}
+
+processResources {
+	def version = project.version
+	inputs.property "version", version
+	filesMatching("fabric.mod.json") {
+		expand "version": version
+	}
+}
+
+tasks.register("runtimeZip", Zip) {
+	from sourceSets.runtime.output
+	archiveFileName = "botlab-runtime.zip"
+	destinationDirectory = layout.buildDirectory.dir("runtime")
+}
+
+jar {
+	from tasks.named("runtimeZip")
+	from "LICENSE"
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 25
+}
+
+java {
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}
+
+// .\build.ps1 export: builds, then copies the release jar to <workspace>/exports/botlab.
+tasks.register("export", Copy) {
+	group = "build"
+	description = "Copies the release jar to the workspace exports folder"
+	dependsOn tasks.named("build")
+	from(tasks.named("jar"))
+	def workspace = rootProject.projectDir.parentFile
+	while (workspace != null && !new File(workspace, ".tools").isDirectory()) workspace = workspace.parentFile
+	into(workspace != null ? new File(workspace, "exports/${project.archives_base_name}") : layout.buildDirectory.dir("exports").get().asFile)
+	rename { "${project.archives_base_name}-fabric-${project.mod_version}+mc${project.minecraft_version}.jar" }
+}

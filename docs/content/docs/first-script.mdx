@@ -1,0 +1,58 @@
+---
+title: Your first script
+description: Write a script and load it into a running game.
+---
+
+A script is a Kotlin class that implements `Bot`. Its name comes from the class, so `MinerBot` starts with
+`/bot start miner`.
+
+```kotlin title="MinerBot.kt"
+import dev.botlab.Bot
+import dev.botlab.Game
+import net.minecraft.world.level.block.Blocks
+
+class MinerBot : Bot {
+    override suspend fun Game.play() {
+        while (true) {
+            val coal = findBlocks(16) { it.block == Blocks.COAL_ORE }.firstOrNull() ?: fail("No coal nearby")
+            status = "Walking to coal"
+            walkNear(coal, 3.5)
+            status = "Mining"
+            if (breakBlock(coal)) stats.add("Coal") else fail("Something is in the way")
+        }
+    }
+}
+```
+
+The code reads top to bottom. Calls such as `walkNear` pause the script until they finish, while the game keeps running.
+
+## Where scripts go
+
+Put them in `src/examples/kotlin`, or keep them outside the repository in your own folder. To do that, create
+`scripts.local.properties` next to `build.gradle`:
+
+```properties
+bots=../my-bots
+```
+
+## Load it
+
+```sh
+./gradlew reloadable
+```
+
+Then press **F9** in the game. No restart needed.
+
+## Use it in your normal game
+
+The downloaded mod has no scripts in it. To add yours:
+
+1. Run `./gradlew reloadable`.
+2. Copy what's inside `build/classes/kotlin/bots` into `botlab/bots` in your game folder. Keep the folders as they are.
+3. Press **F9**, or start the game.
+
+A jar of compiled scripts in `botlab/bots` works too.
+
+<Callout type="warn">
+A loop must pause somewhere. If it never calls something like `tick()`, `wait()` or `walkTo()`, the game freezes.
+</Callout>

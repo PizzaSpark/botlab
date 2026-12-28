@@ -1,0 +1,10 @@
+{
+	"schemaVersion": 1,
+	"id": "botlab-test",
+	"version": "1.0.0",
+	"name": "BotLab game tests",
+	"environment": "*",
+	"entrypoints": {
+		"fabric-client-gametest": [{"adapter": "kotlin", "value": "dev.botlab.test.BotLabGameTest"}]
+	}
+}

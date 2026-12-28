@@ -1,0 +1,23 @@
+---
+title: Control from outside
+description: Start, stop and inspect scripts from a terminal or another program.
+---
+
+`botctl.py` talks to a game started with `./gradlew runClient`:
+
+```sh
+python botctl.py start collect
+python botctl.py status
+python botctl.py reload
+python botctl.py screenshot
+```
+
+With `reload`, `status` and `screenshot`, a coding assistant can change a script, load it, and see what happened.
+
+## How it's protected
+
+The control server is **off** in a normal game. It only starts with `-Dbotlab.control=true`, which `runClient` sets.
+It accepts connections from your own computer only, and every request needs a token from `botlab/control.json` that
+changes each time the game starts.
+
+`command`, which runs a game command, works only in singleplayer.

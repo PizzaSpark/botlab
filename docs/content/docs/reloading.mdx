@@ -1,0 +1,26 @@
+---
+title: Reloading
+description: What changes without a restart, and what doesn't.
+---
+
+Mods normally load once, when Minecraft starts. BotLab splits itself in two to get around that:
+
+- **The loader** is small and permanent. It holds the hooks into Minecraft.
+- **The runtime** is everything else: walking, aiming, menus, the panel, and your scripts.
+
+A reload throws the whole runtime away and loads it again.
+
+| You changed | You need to |
+| --- | --- |
+| A script | `./gradlew reloadable`, then **F9** |
+| Anything in `src/runtime` | `./gradlew reloadable`, then **F9** |
+| Anything in `src/main` | Restart the game |
+
+If a script was running, it starts again from the top.
+
+## When something is broken
+
+- If the new version can't load, the old one keeps running and the chat says why.
+- If BotLab itself hits an error later, it stops, lets go of the keys, and waits for the next reload. The game keeps
+  going.
+- If a script hits an error, only that script ends.

@@ -1,0 +1,27 @@
+{
+	"schemaVersion": 1,
+	"id": "botlab",
+	"version": "${version}",
+	"name": "BotLab",
+	"description": "Script your own player in Kotlin, and reload your scripts while the game runs.",
+	"authors": ["PizzaSpark"],
+	"license": "MIT",
+	"icon": "assets/botlab/icon.png",
+	"contact": {
+		"homepage": "https://github.com/PizzaSpark/botlab",
+		"sources": "https://github.com/PizzaSpark/botlab",
+		"issues": "https://github.com/PizzaSpark/botlab/issues"
+	},
+	"environment": "client",
+	"entrypoints": {
+		"client": [{"adapter": "kotlin", "value": "dev.botlab.loader.BotLabLoader"}]
+	},
+	"mixins": ["botlab.mixins.json"],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.3",
+		"java": ">=25",
+		"fabric-api": "*",
+		"fabric-language-kotlin": ">=1.14.4+kotlin.2.5.0"
+	}
+}
