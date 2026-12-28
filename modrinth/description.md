@@ -17,6 +17,9 @@ set up, write a first script and load it.
 - **A panel** with what the script is doing, its counts and the rate per hour. Every run is logged.
 - **No ready-made bots:** you write the scripts, in Java. Kotlin works too, once built with the repository.
 
-**Many servers ban automation.** Use it in singleplayer, on your own server, or where the owner has said yes.
+**Scripts only run where they're allowed:** in your own worlds, and on servers that turn them on. [How servers do that](https://botlab-docs.vercel.app/docs/servers)
+
+A server has to opt in: BotLab won't start a script there until the server tells it scripts are allowed. There is no
+setting to skip this.
 
 Includes the [Eclipse Compiler for Java](https://github.com/eclipse-jdt/eclipse.jdt.core), under the Eclipse Public License 2.0.

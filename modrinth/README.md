@@ -8,7 +8,7 @@ The fields are in [`project.json`](project.json).
 - **Dependencies:** Fabric API required, Fabric Language Kotlin optional
 - **Icon:** `src/main/resources/assets/botlab/icon.png`
 - **Gallery:** `gallery/1-collect.png`, a real in-game screenshot from the game test
-- **License:** MIT. **Environment:** client only. **Category:** Utility
+- **License:** MIT. **Environment:** client, optional on the server (where it lets the owner allow scripts). **Category:** Utility
 
 ## Content disclosures
 

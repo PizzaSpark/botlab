@@ -31,11 +31,11 @@ public class HandsTestBot implements Bot {
 		expect("the pig is under the crosshair", game.waitFor(40, () -> game.getTarget() == mobs.getFirst()));
 		game.stopLooking();
 
-		game.command("say one");
-		String line = game.waitForChat(40, it -> it.contains("one"));
+		game.command("me one"); // anyone may use /me
+		String line = game.waitForChat(40, it -> it.startsWith("* ") && it.endsWith(" one"));
 		expect("hears the answer to a command: " + line, line != null);
-		game.command("/say two");
-		expect("a slash is fine too", game.waitForChat(40, it -> it.contains("two")) != null);
+		game.command("/me two");
+		expect("a slash is fine too", game.waitForChat(40, it -> it.startsWith("* ") && it.endsWith(" two")) != null);
 		game.chat("hello from the test");
 		expect("hears its own chat", game.waitForChat(40, it -> it.contains("hello from the test")) != null);
 		expect("gives up when nothing comes", game.waitForChat(10, it -> it.contains("never")) == null);

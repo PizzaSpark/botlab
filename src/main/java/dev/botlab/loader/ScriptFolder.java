@@ -75,7 +75,7 @@ final class ScriptFolder {
 		long now = fingerprint();
 		if (now == seen) return;
 		seen = now;
-		BotLabLoader.say(BotLabLoader.reload());
+		BotLabLoader.sayAnswer(BotLabLoader.reload());
 	}
 
 	/** Changes when a file is added, removed or saved. */

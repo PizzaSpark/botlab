@@ -48,6 +48,11 @@ public final class BotLabLoader implements ClientModInitializer {
 	public static final Logger LOG = LoggerFactory.getLogger("BotLab");
 	public static final Path FOLDER = FabricLoader.getInstance().getGameDir().resolve("botlab");
 
+	/** Makes our lines easy to tell from the rest of the chat. The panel uses the same coral. */
+	private static final int TAG = 0xFF7A59;
+	private static final int TEXT = 0xD0D0D6;
+	private static final int DONE = 0x7ED67E;
+	private static final int PROBLEM = 0xFF6B6B;
 	private static final List<String> ACTIONS = List.of("list", "start", "stop", "status", "reload", "new", "folder", "watch");
 
 	@Nullable
@@ -66,12 +71,17 @@ public final class BotLabLoader implements ClientModInitializer {
 		KeyMapping toggle = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.botlab.toggle", InputConstants.KEY_F8, category));
 		KeyMapping reload = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.botlab.reload", InputConstants.KEY_F9, category));
 
+		ClientPermission.listen();
 		ClientLifecycleEvents.CLIENT_STARTED.register(mc -> LOG.info(reload()));
 		ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> guard("shutdown", it -> it.shutdown("game closed")));
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
-			while (toggle.consumeClick()) say(command("toggle", ""));
-			while (reload.consumeClick()) say(reload());
+			while (toggle.consumeClick()) sayAnswer(command("toggle", ""));
+			while (reload.consumeClick()) sayAnswer(reload());
 			ScriptFolder.checkForChanges();
+			if (isBotRunning() && mc.player != null && !ClientPermission.isAllowed()) {
+				guard("permission", it -> it.shutdown("the server no longer allows scripts"));
+				sayProblem("The server no longer allows scripts, so the bot stopped.");
+			}
 			if (mc.player != null && !mc.isPaused()) guard("tick", BotRuntime::onTick);
 		});
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(ID, "overlay"),
@@ -87,7 +97,7 @@ public final class BotLabLoader implements ClientModInitializer {
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, context) -> dispatcher.register(
 				ClientCommands.literal("bot").then(ClientCommands.argument("action", StringArgumentType.greedyString()).suggests((call, builder) -> suggest(builder)).executes(call -> {
 					String[] words = StringArgumentType.getString(call, "action").split(" ", 2);
-					say(command(words[0], words.length > 1 ? words[1] : ""));
+					sayAnswer(command(words[0], words.length > 1 ? words[1] : ""));
 					return 1;
 				}))));
 		if ("true".equals(System.getProperty("botlab.control"))) {
@@ -150,6 +160,8 @@ public final class BotLabLoader implements ClientModInitializer {
 			default -> { }
 		}
 		if (runtime == null) return "BotLab isn't loaded. Fix the error in the log and reload.";
+		boolean starts = name.equals("start") || (name.equals("toggle") && !isBotRunning());
+		if (starts && Minecraft.getInstance().player != null && !ClientPermission.isAllowed()) return ClientPermission.NEEDED;
 		try {
 			String answer = runtime.handle(name, argument);
 			return name.equals("list") && !problems.isEmpty() ? answer + " Left out: " + String.join("; ", problems) + "." : answer;
@@ -221,15 +233,38 @@ public final class BotLabLoader implements ClientModInitializer {
 
 	/** Shows a message in the player's own chat. Nobody else sees it. */
 	public static void say(String text) {
+		say(text, TEXT);
+	}
+
+	/** For when a script did what it set out to do. */
+	public static void sayDone(String text) {
+		say(text, DONE);
+	}
+
+	/** For anything the player may have to fix. */
+	public static void sayProblem(String text) {
+		say(text, PROBLEM);
+	}
+
+	private static void say(String text, int color) {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.player == null) return;
 		talking = true;
 		try {
-			mc.player.sendSystemMessage(Component.literal("[BotLab] " + text));
+			mc.player.sendSystemMessage(Component.empty()
+					.append(Component.literal("[BotLab] ").withColor(TAG))
+					.append(Component.literal(text).withColor(color)));
 		} finally {
 			talking = false;
 		}
 	}
+
+	/** Says what a command answered. */
+	static void sayAnswer(String text) {
+		boolean problem = text.equals(ClientPermission.NEEDED) || text.startsWith("Reload failed") || text.startsWith("Couldn't") || text.contains(" failed: ");
+		say(text, problem ? PROBLEM : TEXT);
+	}
+
 
 	/** A mistake in reloadable code must never crash the game: drop the runtime and wait for a fixed one. */
 	private static void guard(String where, Consumer<BotRuntime> call) {
@@ -246,7 +281,7 @@ public final class BotLabLoader implements ClientModInitializer {
 			} catch (Throwable again) {
 				LOG.error("Cleaning up failed too", again);
 			}
-			say("BotLab stopped after an error (" + where + "): " + e + ". Fix it and reload.");
+			sayProblem("BotLab stopped after an error (" + where + "): " + e + ". Fix it and reload.");
 		}
 	}
 }

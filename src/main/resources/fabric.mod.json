@@ -12,8 +12,9 @@
 		"sources": "https://github.com/PizzaSpark/botlab",
 		"issues": "https://github.com/PizzaSpark/botlab/issues"
 	},
-	"environment": "client",
+	"environment": "*",
 	"entrypoints": {
+		"main": ["dev.botlab.loader.ServerPermission"],
 		"client": ["dev.botlab.loader.BotLabLoader"]
 	},
 	"mixins": ["botlab.mixins.json"],

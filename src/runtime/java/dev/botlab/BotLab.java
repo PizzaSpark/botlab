@@ -184,14 +184,18 @@ public final class BotLab implements BotRuntime, BotRuntime.Factory {
 	public void onTick() {
 		if (running.isEmpty()) return;
 		if (!Minecraft.getInstance().player.isAlive()) {
-			BotLabLoader.say(stopAll("died"));
+			BotLabLoader.sayProblem(stopAll("died"));
 			return;
 		}
 		for (Active bot : List.copyOf(running)) {
 			// One script may have stopped another, itself, or left the world.
 			if (!running.contains(bot) || Minecraft.getInstance().player == null) continue;
 			bot.run().step();
-			if (bot.run().isEnded() && running.contains(bot)) BotLabLoader.say(finish(bot, describe(bot)));
+			if (!bot.run().isEnded() || !running.contains(bot)) continue;
+			String reason = describe(bot);
+			String line = finish(bot, reason);
+			if (reason.equals("finished")) BotLabLoader.sayDone(line);
+			else BotLabLoader.sayProblem(line);
 		}
 	}
 

@@ -8,9 +8,13 @@ import java.util.List;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.botlab.loader.BotLabLoader;
+import dev.botlab.loader.ServerPermission;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerConnection;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ObjectShare;
 import net.minecraft.client.Options;
@@ -45,6 +49,75 @@ public class BotLabGameTest implements FabricClientGameTest {
 			part("several", this::testSeveral);
 			part("files", this::testScriptFiles);
 		}
+		testServers();
+	}
+
+	/** On a real server connection, nothing starts until that server says so. */
+	private void testServers() {
+		String only = System.getenv("BOTLAB_TEST");
+		if (only != null && !only.contains("servers")) return;
+		if (!agreedToEula()) {
+			BotLabLoader.LOG.warn("SKIPPED the server test: put eula=true in scripts.local.properties if you agree to the Minecraft EULA");
+			return;
+		}
+		Path setting = FabricLoader.getInstance().getConfigDir().resolve("botlab-server.properties");
+		try (TestDedicatedServerContext server = game.worldBuilder().createServer()) {
+			Files.deleteIfExists(setting);
+			visit(server, () -> {
+				expect("servers don't allow scripts by default", refused("start", "collect"));
+				expect("F8 is refused too", refused("toggle", ""));
+				expect("nothing runs", !game.computeOnClient(mc -> BotLabLoader.isBotRunning()));
+				expect("the setting is written, turned off", Files.readString(setting).contains("allow-scripts=false"));
+			});
+
+			Files.writeString(setting, "allow-scripts=true");
+			visit(server, () -> {
+				String started = bot("start", "stand");
+				expect("starts where the server allows it: " + started, started.equals("Started stand."));
+				game.waitTicks(20);
+				expect("keeps running", game.computeOnClient(mc -> BotLabLoader.isBotRunning()));
+				expect("reloading keeps the permission", bot("reload", "").endsWith("Started stand."));
+
+				server.runOnServer(it -> it.getPlayerList().getPlayers().forEach(player -> ServerPlayNetworking.send(player, new ServerPermission.Allow(false))));
+				game.waitFor(mc -> !BotLabLoader.isBotRunning(), 100);
+				String status = bot("status", "");
+				expect("stops when the server takes it back: " + status, status.contains("no longer allows"));
+				expect("and can't start again", refused("start", "stand"));
+				server.runOnServer(it -> it.getPlayerList().getPlayers().forEach(player -> ServerPlayNetworking.send(player, new ServerPermission.Allow(true))));
+				game.waitTicks(10);
+				expect("allowed again", bot("start", "stand").equals("Started stand."));
+				bot("stop", "");
+			});
+
+			// The permission from the last visit must not carry over.
+			Files.writeString(setting, "allow-scripts=false");
+			visit(server, () -> expect("joining again asks again", refused("start", "stand")));
+		} catch (Exception e) {
+			throw new AssertionError("Server test failed", e);
+		}
+	}
+
+	private static boolean agreedToEula() {
+		try {
+			return Files.readString(FabricLoader.getInstance().getGameDir().resolve("eula.txt")).contains("eula=true");
+		} catch (IOException e) {
+			return false;
+		}
+	}
+
+	private interface Visit {
+		void run() throws Exception;
+	}
+
+	private void visit(TestDedicatedServerContext server, Visit visit) throws Exception {
+		try (TestDedicatedServerConnection connection = server.connect()) {
+			game.waitTicks(20);
+			visit.run();
+		}
+	}
+
+	private boolean refused(String command, String argument) {
+		return bot(command, argument).startsWith("This server hasn't allowed");
 	}
 
 	/** Set BOTLAB_TEST to a part's name to run only that one while working on it. */
@@ -52,6 +125,8 @@ public class BotLabGameTest implements FabricClientGameTest {
 		String only = System.getenv("BOTLAB_TEST");
 		if (only != null && !only.contains(name)) return;
 		run("fill " + pos(-8, 0, -8) + " " + pos(8, 4, 8) + " air");
+		// Grass turns to dirt under the stone that other parts put on it.
+		run("fill " + pos(-8, -1, -8) + " " + pos(8, -1, 8) + " grass_block");
 		run("kill @e[type=!player]");
 		run("clear @a");
 		run("effect clear @a");
