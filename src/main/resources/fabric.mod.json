@@ -24,6 +24,9 @@
 		"java": ">=25",
 		"fabric-api": "*"
 	},
+	"custom": {
+		"botlab:asks_servers": "${asksServers}"
+	},
 	"suggests": {
 		"fabric-language-kotlin": "*"
 	}

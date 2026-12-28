@@ -63,6 +63,10 @@ public class BotLabGameTest implements FabricClientGameTest {
 		Path setting = FabricLoader.getInstance().getConfigDir().resolve("botlab-server.properties");
 		try (TestDedicatedServerContext server = game.worldBuilder().createServer()) {
 			Files.deleteIfExists(setting);
+			if (!asksServers()) {
+				visit(server, () -> testGitHubVersion(server));
+				return;
+			}
 			visit(server, () -> {
 				expect("servers don't allow scripts by default", refused("start", "collect"));
 				expect("F8 is refused too", refused("toggle", ""));
@@ -95,6 +99,20 @@ public class BotLabGameTest implements FabricClientGameTest {
 		} catch (Exception e) {
 			throw new AssertionError("Server test failed", e);
 		}
+	}
+
+	/** Built with -Pedition=github: runs without being allowed, but a server can still say no. */
+	private void testGitHubVersion(TestDedicatedServerContext server) {
+		expect("starts without asking", bot("start", "stand").equals("Started stand."));
+		game.waitTicks(20);
+		expect("keeps running", game.computeOnClient(mc -> BotLabLoader.isBotRunning()));
+		server.runOnServer(it -> it.getPlayerList().getPlayers().forEach(player -> ServerPlayNetworking.send(player, new ServerPermission.Allow(false))));
+		game.waitFor(mc -> !BotLabLoader.isBotRunning(), 100);
+		expect("a server can say no", refused("start", "stand"));
+	}
+
+	private static boolean asksServers() {
+		return FabricLoader.getInstance().getModContainer("botlab").orElseThrow().getMetadata().getCustomValue("botlab:asks_servers").getAsString().equals("true");
 	}
 
 	private static boolean agreedToEula() {

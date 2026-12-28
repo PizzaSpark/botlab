@@ -1,10 +1,24 @@
 ---
 title: Playing on servers
-description: Scripts only run on servers that allow them.
+description: The two versions of BotLab, and how servers allow scripts.
 ---
 
-Scripts always run in your own worlds. On any other server, BotLab won't start one until **the server** says scripts are
-allowed. There is no setting to skip this.
+Scripts always run in your own worlds. On servers, it depends on which version you have:
+
+| Version | On servers |
+| --- | --- |
+| **Modrinth** | A script only starts once the server says scripts are allowed. There is no setting to skip this |
+| **GitHub** | Scripts run unless the server says no. Checking the rules is up to you |
+
+Everything else is the same. Both are on [GitHub's releases page](https://github.com/PizzaSpark/botlab/releases). The file
+names tell them apart, and so does the version in your mod list: the GitHub one ends in `+github`.
+
+<Callout type="warn">
+Many servers ban automation of any kind, and you can lose your account there for it. Use the GitHub version on your own
+server, or where the owner has said yes.
+</Callout>
+
+## With the Modrinth version
 
 If a server hasn't allowed them, `/bot start` tells you so. If it takes the permission back, a running script stops. Each
 time you join, BotLab waits for the server to say yes again.

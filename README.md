@@ -21,7 +21,15 @@ A client-side Fabric mod for Minecraft Java Edition **26.3**. [Read the docs](ht
   your running game.
 - **Control from a terminal** when you run the game from this repository, with `botctl.py`.
 
-**Scripts only run where they're allowed:** in your own worlds, and on servers that turn them on. [How servers do that](https://botlab-docs.vercel.app/docs/servers)
+## Two versions
+
+| Version | On servers | Where |
+| --- | --- | --- |
+| **Modrinth** | Scripts only run if the server allows them. [How servers do that](https://botlab-docs.vercel.app/docs/servers) | [Releases](https://github.com/PizzaSpark/botlab/releases), and Modrinth once it's approved there |
+| **GitHub** | Scripts run unless the server says no. Checking the rules is up to you | [Releases](https://github.com/PizzaSpark/botlab/releases) |
+
+Everything else is the same. **Many servers ban automation.** Use the GitHub version on your own server, or where the owner
+has said yes.
 
 ## Requirements
 
@@ -38,7 +46,7 @@ Fabric Loader 0.20.1+ and Fabric API. Scripts written in Kotlin also need Fabric
 ./gradlew runClient            # start the game
 ./gradlew reloadable           # compile what can be reloaded, then press F9 in the game
 ./gradlew scriptsJar           # your scripts as one jar, for botlab/bots in your game folder
-./gradlew build                # the jar, in build/libs
+./gradlew build                # the jar, in build/libs. Add -Pedition=github for the GitHub version
 ./gradlew runClientGameTest    # the in-game test
 ./gradlew runJar               # try the built jar in a normal game
 ./gradlew runServerJar         # try the built jar on a normal server

@@ -3,7 +3,13 @@ plugins {
 	id 'org.jetbrains.kotlin.jvm' version "${kotlin_version}"
 }
 
-version = project.mod_version
+// -Pedition=github builds the version for GitHub releases, which doesn't wait for servers to allow scripts.
+// The default is the Modrinth version, which does.
+def edition = providers.gradleProperty("edition").getOrElse("modrinth")
+if (!(edition in ["modrinth", "github"])) throw new GradleException("-Pedition is modrinth or github, not ${edition}")
+def onGitHub = edition == "github"
+
+version = project.mod_version + (onGitHub ? "+github" : "")
 group = project.maven_group
 
 base {
@@ -139,8 +145,9 @@ test {
 processResources {
 	def version = project.version
 	inputs.property "version", version
+	inputs.property "asksServers", !onGitHub
 	filesMatching("fabric.mod.json") {
-		expand "version": version
+		expand "version": version, "asksServers": !onGitHub
 	}
 }
 
@@ -173,5 +180,5 @@ tasks.register("export", Copy) {
 	def workspace = rootProject.projectDir.parentFile
 	while (workspace != null && !new File(workspace, ".tools").isDirectory()) workspace = workspace.parentFile
 	into(workspace != null ? new File(workspace, "exports/${project.archives_base_name}") : layout.buildDirectory.dir("exports").get().asFile)
-	rename { "${project.archives_base_name}-fabric-${project.mod_version}+mc${project.minecraft_version}.jar" }
+	rename { "${project.archives_base_name}-fabric-${project.mod_version}${onGitHub ? "-github" : ""}+mc${project.minecraft_version}.jar" }
 }

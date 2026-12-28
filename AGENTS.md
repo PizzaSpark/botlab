@@ -62,7 +62,7 @@ Rules that aren't obvious from the code:
   once, before the loop. They may wait and may fail the script.
 - **Use `throw game.fail("...")`** when the script can't go on. The player sees the message.
 - Classes must be public, with a public constructor without parameters. Names must be unique.
-- On a server, a script only starts if the server allows it. Test in the lab world.
+- On a server, the default build only starts a script if the server allows it. Test in the lab world.
 - Don't start threads.
 - **Only one script can use the controls** (walking, aiming, clicking, keys, items). Others can run beside it, but only
   watch, chat and count.
@@ -112,6 +112,8 @@ python botctl.py stop
   `docs/content/docs/api.mdx` too.
 - BotLab plays like a person: real keys, clicks and camera turns. Don't add flying, speed, fake positions, seeing through
   walls, or ways around a server's anti-cheat.
-- Scripts must never run on a server that hasn't allowed them. The check is in `ClientPermission` and `ServerPermission`,
-  in `src/main` so that reloadable code can't replace it. Don't add a way around it.
+- There are two versions. The default, for Modrinth, must never run scripts on a server that hasn't allowed them, and has
+  no setting to skip that. `-Pedition=github` builds the one for GitHub releases, which runs unless the server says no.
+  Keep that the only difference. The check is in `ClientPermission` and `ServerPermission`,
+  in `src/main` so that reloadable code can't replace it. Don't add another way around it.
 - Ready-made bots don't belong here, only the small examples.
