@@ -1,6 +1,10 @@
 package dev.botlab;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumSet;
@@ -8,6 +12,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Queue;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -17,13 +22,19 @@ import java.util.stream.StreamSupport;
 
 import dev.botlab.loader.BotLabLoader;
 import dev.botlab.loader.PlayerActions;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
+import net.minecraft.client.Screenshot;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.numbers.NumberFormat;
+import net.minecraft.network.chat.numbers.StyledFormat;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
@@ -35,6 +46,7 @@ import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.ItemLore;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -43,6 +55,11 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.scores.DisplaySlot;
+import net.minecraft.world.scores.Objective;
+import net.minecraft.world.scores.PlayerScoreEntry;
+import net.minecraft.world.scores.PlayerTeam;
+import net.minecraft.world.scores.Scoreboard;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -63,9 +80,24 @@ public final class Game {
 
 	private final BotRun run;
 
-	Game(BotRun run, Stats stats) {
+	private final Controls controls;
+
+	Game(BotRun run, Stats stats, Controls controls) {
 		this.run = run;
 		this.stats = stats;
+		this.controls = controls;
+	}
+
+	/** Every method that plays goes through this, so two scripts can't pull the player both ways. */
+	private void takeControls() {
+		run.checkAbandoned();
+		controls.take(stats);
+	}
+
+	void giveUpControls() {
+		stopLooking();
+		release();
+		controls.giveUp(stats);
 	}
 
 	public LocalPlayer getPlayer() {
@@ -297,6 +329,60 @@ public final class Game {
 		return new Vec3(pos.getX() + middle.x, pos.getY() + (face == Direction.UP ? box.maxY : middle.y), pos.getZ() + middle.z);
 	}
 
+	// ------------------------------------------------------------ screen
+
+	/** The title above the sidebar on the right of the screen, without colors. Empty if there is none. */
+	public String getSidebarTitle() {
+		Objective sidebar = sidebar();
+		return sidebar == null ? "" : plain(sidebar.getDisplayName());
+	}
+
+	/** The lines of the sidebar as you see them, top to bottom. Empty if there is none. */
+	public List<SidebarLine> getSidebar() {
+		Objective sidebar = sidebar();
+		if (sidebar == null) return List.of();
+		Scoreboard scoreboard = sidebar.getScoreboard();
+		NumberFormat format = sidebar.numberFormatOrDefault(StyledFormat.SIDEBAR_DEFAULT);
+		// The same order and limit as Minecraft's own sidebar.
+		return scoreboard.listPlayerScores(sidebar).stream()
+				.filter(it -> !it.isHidden())
+				.sorted(Comparator.comparing(PlayerScoreEntry::value).reversed().thenComparing(PlayerScoreEntry::owner, String.CASE_INSENSITIVE_ORDER))
+				.limit(15)
+				.map(it -> new SidebarLine(
+						plain(PlayerTeam.formatNameForTeam(scoreboard.getPlayersTeam(it.owner()), it.ownerName())), plain(it.formatValue(format))))
+				.toList();
+	}
+
+	@Nullable
+	private Objective sidebar() {
+		Scoreboard scoreboard = getLevel().getScoreboard();
+		PlayerTeam team = scoreboard.getPlayersTeam(getPlayer().getScoreboardName());
+		Objective ofTeam = team == null ? null : team.getColor().map(color -> scoreboard.getDisplayObjective(color.displaySlot())).orElse(null);
+		return ofTeam != null ? ofTeam : scoreboard.getDisplayObjective(DisplaySlot.SIDEBAR);
+	}
+
+	private static String plain(Component text) {
+		return ChatFormatting.stripFormatting(text.getString()).strip();
+	}
+
+	/** Waits. Saves what's on screen as botlab/screenshots/name.png and returns the file. */
+	public Path screenshot(String name) {
+		if (!name.matches("[A-Za-z0-9 _-]+")) throw fail("Screenshot names can only have letters, numbers, spaces, - and _");
+		Path file = BotLabLoader.FOLDER.resolve("screenshots").resolve(name + ".png");
+		CompletableFuture<Void> saved = new CompletableFuture<>();
+		onGame(() -> Screenshot.takeScreenshot(mc.gameRenderer.mainRenderTarget(), image -> {
+			try (image) {
+				Files.createDirectories(file.getParent());
+				image.writeToFile(file);
+				saved.complete(null);
+			} catch (IOException e) {
+				saved.completeExceptionally(e);
+			}
+		}));
+		if (!waitFor(200, saved::isDone) || saved.isCompletedExceptionally()) throw fail("Couldn't save the screenshot " + name);
+		return file;
+	}
+
 	// ------------------------------------------------------------ camera
 
 	@Nullable
@@ -319,6 +405,7 @@ public final class Game {
 
 	/** Keeps turning smoothly towards a point until told otherwise. The point may move. */
 	public void look(Supplier<Vec3> point) {
+		takeControls();
 		lookAt = point;
 	}
 
@@ -366,16 +453,19 @@ public final class Game {
 
 	/** Holds or lets go of the attack key (left click). */
 	public void holdAttack(boolean down) {
+		takeControls();
 		set(mc.options.keyAttack, down);
 	}
 
 	/** Holds or lets go of the use key (right click), to eat, draw a bow or keep placing. */
 	public void holdUse(boolean down) {
+		takeControls();
 		set(mc.options.keyUse, down);
 	}
 
 	/** Waits. Right-clicks once with whatever is in hand, wherever the crosshair is. */
 	public void use() {
+		takeControls();
 		onGame(() -> ((PlayerActions) mc).botlab$use());
 		tick();
 	}
@@ -412,6 +502,7 @@ public final class Game {
 
 	/** Waits. Puts an item in hand, moving it to the hotbar if needed. False if there is none. */
 	public boolean hold(Item item) {
+		takeControls();
 		LocalPlayer player = getPlayer();
 		if (player.getMainHandItem().is(item)) return true;
 		List<ItemStack> items = getItems();
@@ -435,6 +526,7 @@ public final class Game {
 
 	/** Waits. Switches to a hotbar slot, 1 to 9 like the number keys. */
 	public void selectSlot(int slot) {
+		takeControls();
 		if (slot < 1 || slot > 9) throw fail("Hotbar slots go from 1 to 9, not " + slot);
 		onGame(() -> getPlayer().getInventory().setSelectedSlot(slot - 1));
 		tick();
@@ -442,12 +534,14 @@ public final class Game {
 
 	/** Waits. Drops one of the item in hand, or the whole stack. */
 	public void drop(boolean wholeStack) {
+		takeControls();
 		onGame(() -> mc.gameMode.dropItem(getPlayer(), wholeStack));
 		tick();
 	}
 
 	/** Waits. Swaps what's in the two hands. */
 	public void swapHands() {
+		takeControls();
 		onGame(() -> getPlayer().connection.send(new ServerboundPlayerActionPacket(
 				ServerboundPlayerActionPacket.Action.SWAP_ITEM_WITH_OFFHAND, BlockPos.ZERO, Direction.DOWN)));
 		waitTicks(3);
@@ -462,18 +556,80 @@ public final class Game {
 		waitTicks(5);
 	}
 
+	/** Whether a chest or another menu is open. */
+	public boolean isMenuOpen() {
+		return getPlayer().containerMenu != getPlayer().inventoryMenu;
+	}
+
+	/** The title of what's on screen, without colors. Empty if no menu is open. */
+	public String getMenuTitle() {
+		return mc.gui.screen() == null ? "" : plain(mc.gui.screen().getTitle());
+	}
+
+	/** Waits for a menu with a matching title, for at most this many ticks, such as after a command that opens one. */
+	public boolean waitForMenu(int ticks, Predicate<String> title) {
+		if (!waitFor(ticks, () -> isMenuOpen() && title.test(getMenuTitle()))) return false;
+		waitTicks(5); // the items come a moment after the menu
+		return true;
+	}
+
+	/** What's in the open menu, slot by slot, without your own inventory. Empty slots are empty stacks. */
+	public List<ItemStack> getMenuItems() {
+		return menuSlots().stream().map(Slot::getItem).toList();
+	}
+
+	private List<Slot> menuSlots() {
+		LocalPlayer player = getPlayer();
+		if (!isMenuOpen()) throw fail("No menu is open");
+		return player.containerMenu.slots.stream().filter(slot -> slot.container != player.getInventory()).toList();
+	}
+
+	/** Waits. Clicks the first matching item in the open menu, the way you press a button in one. False if there is none. */
+	public boolean clickItem(Predicate<ItemStack> matches) {
+		takeControls();
+		LocalPlayer player = getPlayer();
+		for (Slot slot : menuSlots()) {
+			if (slot.getItem().isEmpty() || !matches.test(slot.getItem())) continue;
+			int menu = player.containerMenu.containerId;
+			onGame(() -> mc.gameMode.handleContainerInput(menu, slot.index, 0, ContainerInput.PICKUP, player));
+			waitTicks(5);
+			return true;
+		}
+		return false;
+	}
+
+	/** An item's name and the lines under it, without colors. */
+	public List<String> describe(ItemStack stack) {
+		List<String> lines = new ArrayList<>();
+		lines.add(plain(stack.getHoverName()));
+		ItemLore lore = stack.get(DataComponents.LORE);
+		if (lore != null) lore.lines().forEach(line -> lines.add(plain(line)));
+		return lines;
+	}
+
+	/** Waits. Shift-clicks matching stacks out of the open container. Returns how many items moved. */
+	public int withdraw(Predicate<ItemStack> matches) {
+		return moveAll(matches, false);
+	}
+
 	/** Waits. Shift-clicks matching stacks into the open container. Returns how many items moved. */
 	public int deposit(Predicate<ItemStack> matches) {
+		return moveAll(matches, true);
+	}
+
+	private int moveAll(Predicate<ItemStack> matches, boolean mine) {
+		takeControls();
 		LocalPlayer player = getPlayer();
+		if (!isMenuOpen()) throw fail("No chest is open");
 		AbstractContainerMenu menu = player.containerMenu;
 		int moved = 0;
 		for (Slot slot : menu.slots) {
 			ItemStack stack = slot.getItem();
-			if (slot.container != player.getInventory() || stack.isEmpty() || !matches.test(stack)) continue;
+			if ((slot.container == player.getInventory()) != mine || stack.isEmpty() || !matches.test(stack)) continue;
 			int before = stack.getCount();
 			onGame(() -> mc.gameMode.handleContainerInput(menu.containerId, slot.index, 0, ContainerInput.QUICK_MOVE, player));
 			waitTicks(3);
-			if (player.containerMenu != menu) throw fail("The chest closed while storing");
+			if (player.containerMenu != menu) throw fail("The chest closed while moving items");
 			moved += before - slot.getItem().getCount();
 		}
 		return moved;
@@ -481,6 +637,7 @@ public final class Game {
 
 	/** Waits. Closes the open container. */
 	public void close() {
+		takeControls();
 		onGame(() -> getPlayer().closeContainer());
 		waitTicks(3);
 	}
@@ -580,6 +737,7 @@ public final class Game {
 	}
 
 	private void press(Set<Move> keys) {
+		takeControls();
 		Options options = mc.options;
 		set(options.keyUp, keys.contains(Move.FORWARD));
 		set(options.keyDown, keys.contains(Move.BACK));
@@ -599,6 +757,7 @@ public final class Game {
 
 	/** Lets go of every key. */
 	public void release() {
+		if (!controls.has(stats)) return;
 		press();
 		holdAttack(false);
 		holdUse(false);

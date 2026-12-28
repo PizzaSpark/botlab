@@ -17,6 +17,11 @@ and fix it.
 The repository's `AGENTS.md` tells the agent where things are, which rules scripts must follow, and how to test them. Most
 agents read it by themselves.
 
+## Without the repository
+
+An agent can also write `.java` files straight into `botlab/bots` in your game folder. Turn on `/bot watch`, and each
+version loads when it's saved. Give the agent [/llms-full.txt](/llms-full.txt), so it knows what scripts can do.
+
 ## What it can do in your game
 
 Through [`botctl.py`](/docs/control) an agent can start and stop scripts, reload them, read their status, take a screenshot

@@ -12,15 +12,17 @@ A reload throws the whole runtime away and loads it again.
 
 | You changed | You need to |
 | --- | --- |
-| A script | `./gradlew reloadable`, then **F9** |
+| A `.java` file in `botlab/bots` | **F9**, or nothing with `/bot watch` on |
+| A script in the repository | `./gradlew reloadable`, then **F9** |
 | Anything in `src/runtime` | `./gradlew reloadable`, then **F9** |
 | Anything in `src/main` | Restart the game |
 
-If a script was running, it starts again from the top.
+Scripts that were running start again from the top.
 
 ## When something is broken
 
-- If the new version can't load, the old one keeps running and the chat says why.
+- If a script that worked now has a mistake, the old version keeps running. The chat names the file and the line.
+- If a script never worked, only that one is left out.
 - If BotLab itself hits an error later, it stops, lets go of the keys, and waits for the next reload. The game keeps
   going.
-- If a script hits an error, or never pauses, only that script ends.
+- If a script hits an error, or never pauses, only that script ends. The chat names the line it crashed at.

@@ -1,5 +1,11 @@
 package dev.botlab.test;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.botlab.loader.BotLabLoader;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -25,62 +31,77 @@ public class BotLabGameTest implements FabricClientGameTest {
 		game = context;
 		expect("both example bots are found", bot("list", "").contains("collect") && bot("list", "").contains("kotlincollect"));
 		expect("needs a world", bot("start", "collect").equals("Join a world first."));
-		ObjectShare share = FabricLoader.getInstance().getObjectShare();
 
 		try (TestSingleplayerContext opened = game.worldBuilder().create()) {
 			world = opened;
 			game.waitTicks(40);
 			at = game.computeOnClient(mc -> mc.player.blockPosition());
 			run("gamemode survival @a");
-			run("kill @e[type=item]");
-			// A wall between the player and the items, so it has to find a way round.
-			run("fill " + pos(-3, 0, 3) + " " + pos(3, 2, 3) + " stone");
-			dropDiamonds();
 
-			// Another mod is busy: BotLab must not start.
-			share.put(LOCK, "someone-else");
-			expect("respects the shared lock", bot("start", "collect").contains("already doing something"));
-			share.remove(LOCK);
-
-			expect("starts", bot("start", "collect").equals("Started collect."));
-			expect("takes the lock", "botlab".equals(share.get(LOCK)));
-			game.waitTicks(15);
-			game.takeScreenshot("botlab-1-walking");
-			String reloaded = bot("reload", "");
-			expect("reload keeps the bot going: " + reloaded, reloaded.endsWith("Started collect."));
-			finishCollecting(5);
-			expect("releases the lock", share.get(LOCK) == null);
-			expect("lets go of the keys", game.computeOnClient(mc -> {
-				Options keys = mc.options;
-				return !keys.keyUp.isDown() && !keys.keyLeft.isDown() && !keys.keyRight.isDown() && !keys.keyDown.isDown();
-			}));
-
-			run("tp @a " + pos(0, 0, 0));
-			dropDiamonds();
-			expect("a Kotlin script starts", bot("start", "kotlincollect").equals("Started kotlincollect."));
-			finishCollecting(10);
-
-			// Walled in: says so and stops, instead of walking into the wall forever.
-			run("tp @a " + pos(0, 0, 0));
-			run("fill " + pos(-1, 0, -1) + " " + pos(1, 2, 1) + " stone outline");
-			run("fill " + pos(0, 0, 0) + " " + pos(0, 2, 0) + " air");
-			run("summon item " + pos(5, 0, 0) + " {Item:{id:\"minecraft:diamond\"}}");
-			game.waitTicks(20);
-			bot("start", "collect");
-			game.waitTicks(20);
-			String status = bot("status", "");
-			expect("gives up when walled in: " + status, status.contains("No way to walk"));
-
-			testHands();
-			testEvents();
+			part("walking", this::testWalking);
+			part("hands", this::testHands);
+			part("events", this::testEvents);
+			part("screen", this::testScreen);
+			part("several", this::testSeveral);
+			part("files", this::testScriptFiles);
 		}
 	}
 
-	private void testHands() {
+	/** Set BOTLAB_TEST to a part's name to run only that one while working on it. */
+	private void part(String name, Runnable test) {
+		String only = System.getenv("BOTLAB_TEST");
+		if (only != null && !only.contains(name)) return;
 		run("fill " + pos(-8, 0, -8) + " " + pos(8, 4, 8) + " air");
 		run("kill @e[type=!player]");
 		run("clear @a");
+		run("effect clear @a");
 		run("tp @a " + pos(0, 0, 0) + " 0 0");
+		game.waitTicks(10);
+		test.run();
+	}
+
+	private void testWalking() {
+		ObjectShare share = FabricLoader.getInstance().getObjectShare();
+		// A wall between the player and the items, so it has to find a way round.
+		run("fill " + pos(-3, 0, 3) + " " + pos(3, 2, 3) + " stone");
+		dropDiamonds();
+
+		// Another mod is busy: BotLab must not start.
+		share.put(LOCK, "someone-else");
+		expect("respects the shared lock", bot("start", "collect").contains("already doing something"));
+		share.remove(LOCK);
+
+		expect("starts", bot("start", "collect").equals("Started collect."));
+		expect("takes the lock", "botlab".equals(share.get(LOCK)));
+		game.waitTicks(15);
+		game.takeScreenshot("botlab-1-walking");
+		String reloaded = bot("reload", "");
+		expect("reload keeps the bot going: " + reloaded, reloaded.endsWith("Started collect."));
+		finishCollecting(5);
+		expect("releases the lock", share.get(LOCK) == null);
+		expect("lets go of the keys", game.computeOnClient(mc -> {
+			Options keys = mc.options;
+			return !keys.keyUp.isDown() && !keys.keyLeft.isDown() && !keys.keyRight.isDown() && !keys.keyDown.isDown();
+		}));
+
+		run("tp @a " + pos(0, 0, 0));
+		dropDiamonds();
+		expect("a Kotlin script starts", bot("start", "kotlincollect").equals("Started kotlincollect."));
+		finishCollecting(10);
+
+		// Walled in: says so and stops, instead of walking into the wall forever.
+		run("tp @a " + pos(0, 0, 0));
+		run("fill " + pos(-1, 0, -1) + " " + pos(1, 2, 1) + " stone outline");
+		run("fill " + pos(0, 0, 0) + " " + pos(0, 2, 0) + " air");
+		run("summon item " + pos(5, 0, 0) + " {Item:{id:\"minecraft:diamond\"}}");
+		game.waitTicks(20);
+		bot("start", "collect");
+		game.waitTicks(20);
+		String status = bot("status", "");
+		expect("gives up when walled in: " + status, status.contains("No way to walk"));
+	}
+
+	private void testHands() {
 		run("item replace entity @a hotbar.2 with diamond 5");
 		run("item replace entity @a hotbar.4 with snowball 3");
 		run("item replace entity @a hotbar.5 with golden_apple");
@@ -95,9 +116,6 @@ public class BotLabGameTest implements FabricClientGameTest {
 	}
 
 	private void testEvents() {
-		run("effect clear @a");
-		run("tp @a " + pos(0, 0, 0));
-		game.waitTicks(10);
 		bot("start", "eventstest");
 		game.waitTicks(5);
 		run("say ping");
@@ -126,6 +144,121 @@ public class BotLabGameTest implements FabricClientGameTest {
 		game.waitFor(mc -> !BotLabLoader.isBotRunning(), 100);
 		String status = bot("status", "");
 		expect("a handler can end the script: " + status, status.contains("told to quit"));
+	}
+
+	private void testScreen() {
+		run("scoreboard objectives add side dummy {text:\"SKYBLOCK\",color:\"gold\"}");
+		run("scoreboard objectives setdisplay sidebar side");
+		run("team add line");
+		// Servers write their lines this way: the text is in the team, not in the name.
+		run("team modify line prefix {text:\"Purse: \",color:\"green\"}");
+		run("team join line 1,234");
+		run("scoreboard players set 1,234 side 9");
+		run("scoreboard players set Coins side 3");
+		run("setblock " + pos(0, 0, 2) + " chest{CustomName:\"Bazaar\"}");
+		run("item replace block " + pos(0, 0, 2) + " container.3 with wheat[custom_name={text:\"Wheat\",color:\"red\"},lore=[{text:\"Price: 6 coins\"}]]");
+		run("item replace block " + pos(0, 0, 2) + " container.5 with stone");
+		run("item replace block " + pos(0, 0, 2) + " container.7 with apple 64");
+		run("item replace block " + pos(0, 0, 2) + " container.8 with apple 6");
+		game.waitTicks(20);
+		bot("start", "screentest");
+		game.waitFor(mc -> !BotLabLoader.isBotRunning(), 600);
+		String status = bot("status", "");
+		expect("sidebar, menus and screenshots: " + status, status.contains("finished"));
+	}
+
+	private void testSeveral() {
+		dropDiamonds();
+		bot("start", "eventstest");
+		bot("start", "collect");
+		game.waitTicks(10);
+		expect("two at once: " + bot("status", ""), bot("status", "").split("\n").length == 2);
+		game.takeScreenshot("botlab-2-two-at-once");
+		bot("start", "kotlincollect");
+		game.waitTicks(3);
+		String status = bot("status", "");
+		expect("only one gets the controls: " + status, !status.contains("kotlincollect") && status.contains("collect for"));
+		expect("stops one by name", bot("stop", "eventstest").contains("eventstest") && bot("status", "").split("\n").length == 1);
+		expect("knows what isn't running", bot("stop", "eventstest").equals("eventstest isn't running."));
+		finishCollecting(5);
+		// The controls are free again.
+		run("tp @a " + pos(0, 0, 0));
+		dropDiamonds();
+		bot("start", "kotlincollect");
+		game.waitTicks(3);
+		expect("the next one can play: " + bot("status", ""), bot("status", "").startsWith("kotlincollect for"));
+		bot("start", "eventstest");
+		bot("toggle", "");
+		expect("F8 stops all", !game.computeOnClient(mc -> BotLabLoader.isBotRunning()));
+		bot("toggle", "");
+		expect("F8 starts them again: " + bot("status", ""), bot("status", "").split("\n").length == 2);
+		String reloaded = bot("reload", "");
+		expect("both survive a reload: " + reloaded, bot("status", "").split("\n").length == 2);
+		bot("stop", "");
+		expect("stop stops all", !game.computeOnClient(mc -> BotLabLoader.isBotRunning()));
+	}
+
+	/** Scripts as plain .java files, the way players without build tools write them. */
+	private void testScriptFiles() {
+		Path folder = FabricLoader.getInstance().getGameDir().resolve("botlab/bots");
+		Path hopper = folder.resolve("HopperBot.java");
+		Path broken = folder.resolve("BrokenBot.java");
+		Path helper = folder.resolve("tools/Words.java");
+		try {
+			for (Path file : List.of(hopper, broken, helper)) Files.deleteIfExists(file);
+			expect("makes a script", bot("new", "hopper").startsWith("Made HopperBot.java"));
+			expect("doesn't overwrite it", bot("new", "Hopper").contains("already exists"));
+			expect("wants a normal name", bot("new", "../x").contains("letters and numbers"));
+			long start = System.nanoTime();
+			String loaded = bot("reload", "");
+			System.out.println("[BotLab test] reload with a .java script took " + (System.nanoTime() - start) / 1_000_000 + " ms");
+			expect("finds it: " + loaded, loaded.contains("hopper"));
+			bot("start", "hopper");
+			game.waitTicks(3);
+			expect("runs it: " + bot("status", ""), bot("status", "").contains("Hello!"));
+
+			Files.writeString(broken, "import dev.botlab.*;\n\npublic class BrokenBot implements Bot {\n	public void play(Game game) {\n		game.jumpp();\n	}\n}\n");
+			String leftOut = bot("reload", "");
+			expect("says which line is wrong: " + leftOut, leftOut.contains("BrokenBot.java line 5") && leftOut.contains("jumpp"));
+			expect("the others still load: " + leftOut, leftOut.startsWith("Loaded version") && leftOut.endsWith("Started hopper."));
+			String good = Files.readString(hopper);
+			Files.writeString(hopper, good.replace("game.tick();", "game.tick()"));
+			String failed = bot("reload", "");
+			expect("a script that worked keeps its old version: " + failed, failed.contains("still using the old version") && failed.contains("HopperBot.java line"));
+			game.waitTicks(3);
+			expect("and keeps running", bot("status", "").contains("Hello!"));
+			Files.writeString(hopper, good);
+			Files.writeString(broken, "import dev.botlab.*;\n\npublic class BrokenBot implements Bot {\n	public void play(Game game) {\n		String nothing = null;\n		nothing.length();\n	}\n}\n");
+			bot("reload", "");
+			bot("start", "broken");
+			game.waitTicks(3);
+			game.takeScreenshot("botlab-3-crash");
+			bot("stop", "hopper");
+			bot("start", "broken");
+			game.waitTicks(3);
+			expect("says where a script crashed: " + bot("status", ""), bot("status", "").contains("crashed at BrokenBot.java line 6"));
+			bot("start", "hopper");
+
+			bot("watch", "");
+			game.waitTicks(25);
+			Files.createDirectories(helper.getParent());
+			Files.writeString(helper, "package tools;\n\npublic class Words {\n	public static String hello() {\n		return \"From another file\";\n	}\n}\n");
+			Files.writeString(hopper, Files.readString(hopper).replace("\"Hello!\"", "tools.Words.hello()"));
+			game.waitTicks(60);
+			expect("reloads on save, across files: " + bot("status", ""), bot("status", "").contains("From another file"));
+			bot("watch", "");
+			game.setScreen(() -> new ChatScreen("/bot ", false));
+			game.getInput().typeChars("start ");
+			game.waitTicks(10);
+			game.takeScreenshot("botlab-4-completion");
+			game.setScreen(() -> null);
+			bot("stop", "");
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		} finally {
+			for (Path file : List.of(hopper, broken, helper)) file.toFile().delete();
+			helper.getParent().toFile().delete();
+		}
 	}
 
 	private void expectCount(String what, String count) {

@@ -52,6 +52,9 @@ dependencies {
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 
+	// The Eclipse compiler, packed into the jar, so scripts need no build tools.
+	include implementation("org.eclipse.jdt:ecj:${project.ecj_version}")
+
 	// Only for scripts written in Kotlin.
 	botsCompileOnly "net.fabricmc:fabric-language-kotlin:${project.fabric_kotlin_version}"
 	localRuntime "net.fabricmc:fabric-language-kotlin:${project.fabric_kotlin_version}"

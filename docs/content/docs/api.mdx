@@ -45,6 +45,14 @@ In Kotlin, a `get` or `set` method is a property: `getFeet()` is `feet`, and `se
 | `command("home")` | Runs a server command |
 | `waitForChat(ticks, line -> ...)` | **Waits** for a new line that matches, and returns it. Null if none came |
 
+## Sidebar and screenshots
+
+| Call | What it does |
+| --- | --- |
+| `getSidebar()` | The lines on the right of the screen, top to bottom. Each has `text()` and `score()` |
+| `getSidebarTitle()` | The title above them |
+| `screenshot("name")` | **Waits.** Saves the screen as `botlab/screenshots/name.png` |
+
 ## Events
 
 Set these up at the start of `play()`, then keep your loop going as usual.
@@ -108,6 +116,12 @@ including calls that wait. The next event comes when it's done.
 | `swapHands()` | **Waits.** Swaps what's in your two hands |
 | `open(pos)`, `close()` | **Waits.** Walks to a chest and opens it, or closes it |
 | `deposit(stack -> ...)` | **Waits.** Shift-clicks matching stacks into the open chest. Returns how many items moved |
+| `withdraw(stack -> ...)` | **Waits.** Moves matching stacks out of the open chest. Returns how many items moved |
+| `isMenuOpen()` / `getMenuTitle()` | Whether a chest or menu is open, and its title |
+| `waitForMenu(ticks, title -> ...)` | **Waits** for a menu with a matching title. False if none came |
+| `getMenuItems()` | What's in the open menu, slot by slot |
+| `clickItem(stack -> ...)` | **Waits.** Clicks the first matching item in the menu, like a button. False if there is none |
+| `describe(stack)` | An item's name and the lines under it, as plain text |
 
 ## Anything else
 
@@ -119,6 +133,12 @@ game.onGame(() -> game.mc.gui.setScreen(null));
 ```
 
 Scripts run on their own thread, taking turns with the game. `onGame` runs that one line on the game's side.
+
+## Several scripts at once
+
+You can start more than one script, for example one that plays and one that watches the chat. There's only one player, so
+the first script that walks, aims, clicks or presses keys has the controls until it ends. Another script that tries stops
+with a message.
 
 ## The panel
 

@@ -1,6 +1,7 @@
 package dev.botlab.loader;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
 
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -10,9 +11,11 @@ import org.jspecify.annotations.Nullable;
 
 /** The reloadable part of BotLab, as the loader sees it. All calls happen on the game thread. */
 public interface BotRuntime {
-	/** Name of the bot that is running, if any. */
-	@Nullable
-	String getRunning();
+	/** Names of the bots that are running. */
+	List<String> getRunning();
+
+	/** Names of all bots, for tab completion. */
+	Set<String> getBots();
 
 	void onTick();
 

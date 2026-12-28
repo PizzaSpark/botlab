@@ -1,13 +1,21 @@
 package dev.botlab.loader;
 
+import java.io.File;
 import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.suggestion.Suggestions;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
@@ -21,6 +29,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.DisconnectionDetails;
 import net.minecraft.network.chat.Component;
@@ -39,9 +48,15 @@ public final class BotLabLoader implements ClientModInitializer {
 	public static final Logger LOG = LoggerFactory.getLogger("BotLab");
 	public static final Path FOLDER = FabricLoader.getInstance().getGameDir().resolve("botlab");
 
+	private static final List<String> ACTIONS = List.of("list", "start", "stop", "status", "reload", "new", "folder", "watch");
+
 	@Nullable
 	private static BotRuntime runtime;
 	private static int generation;
+	/** Mistakes in scripts that were left out when BotLab loaded. */
+	private static List<String> problems = List.of();
+	/** The .java files in the version that is loaded now. */
+	private static Set<String> loadedSources = Set.of();
 	/** Whether BotLab itself is writing to chat. Scripts don't hear that, or one could answer itself forever. */
 	private static boolean talking;
 
@@ -56,6 +71,7 @@ public final class BotLabLoader implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
 			while (toggle.consumeClick()) say(command("toggle", ""));
 			while (reload.consumeClick()) say(reload());
+			ScriptFolder.checkForChanges();
 			if (mc.player != null && !mc.isPaused()) guard("tick", BotRuntime::onTick);
 		});
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(ID, "overlay"),
@@ -69,7 +85,7 @@ public final class BotLabLoader implements ClientModInitializer {
 			guard("disconnect", it -> it.onDisconnect(details == null ? null : details.reason().getString()));
 		});
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, context) -> dispatcher.register(
-				ClientCommands.literal("bot").then(ClientCommands.argument("action", StringArgumentType.greedyString()).executes(call -> {
+				ClientCommands.literal("bot").then(ClientCommands.argument("action", StringArgumentType.greedyString()).suggests((call, builder) -> suggest(builder)).executes(call -> {
 					String[] words = StringArgumentType.getString(call, "action").split(" ", 2);
 					say(command(words[0], words.length > 1 ? words[1] : ""));
 					return 1;
@@ -84,12 +100,23 @@ public final class BotLabLoader implements ClientModInitializer {
 	}
 
 	public static boolean isBotRunning() {
-		return runtime != null && runtime.getRunning() != null;
+		return runtime != null && !runtime.getRunning().isEmpty();
 	}
 
 	/** Called by the mixin for every drawn frame. */
 	public static void onFrame() {
 		guard("frame", BotRuntime::onFrame);
+	}
+
+	private static CompletableFuture<Suggestions> suggest(SuggestionsBuilder builder) {
+		String typed = builder.getRemaining();
+		int space = typed.indexOf(' ');
+		if (space < 0) return SharedSuggestionProvider.suggest(ACTIONS, builder);
+		String action = typed.substring(0, space);
+		SuggestionsBuilder rest = builder.createOffset(builder.getStart() + space + 1);
+		if (runtime != null && action.equals("start")) return SharedSuggestionProvider.suggest(runtime.getBots(), rest);
+		if (runtime != null && action.equals("stop")) return SharedSuggestionProvider.suggest(runtime.getRunning(), rest);
+		return Suggestions.empty();
 	}
 
 	private static void onChat(Component message) {
@@ -110,9 +137,22 @@ public final class BotLabLoader implements ClientModInitializer {
 
 	public static String command(String name, String argument) {
 		if (name.equals("reload")) return reload();
+		switch (name) {
+			case "new" -> {
+				return ScriptFolder.create(argument);
+			}
+			case "folder" -> {
+				return ScriptFolder.open();
+			}
+			case "watch" -> {
+				return ScriptFolder.toggleWatching();
+			}
+			default -> { }
+		}
 		if (runtime == null) return "BotLab isn't loaded. Fix the error in the log and reload.";
 		try {
-			return runtime.handle(name, argument);
+			String answer = runtime.handle(name, argument);
+			return name.equals("list") && !problems.isEmpty() ? answer + " Left out: " + String.join("; ", problems) + "." : answer;
 		} catch (Throwable e) {
 			LOG.error("Command {} failed", name, e);
 			return name + " failed: " + e;
@@ -126,13 +166,15 @@ public final class BotLabLoader implements ClientModInitializer {
 			next = load();
 		} catch (Throwable e) {
 			LOG.error("Reload failed", e);
-			return "Reload failed, still using the old version: " + (e.getCause() != null ? e.getCause() : e);
+			String why = e instanceof BrokenScripts ? e.getMessage() : String.valueOf(e.getCause() != null ? e.getCause() : e);
+			return (runtime == null ? "Couldn't load: " : "Reload failed, still using the old version: ") + why;
 		}
-		String resume = runtime == null ? null : runtime.getRunning();
+		List<String> resume = runtime == null ? List.of() : List.copyOf(runtime.getRunning());
 		guard("shutdown", it -> it.shutdown("reloaded"));
 		runtime = next;
 		generation++;
-		return "Loaded version " + generation + ". " + command("list", "") + (resume != null ? " " + command("start", resume) : "");
+		return "Loaded version " + generation + ". " + command("list", "")
+				+ resume.stream().map(name -> " " + command("start", name)).collect(Collectors.joining());
 	}
 
 	private static BotRuntime load() throws Exception {
@@ -146,12 +188,35 @@ public final class BotLabLoader implements ClientModInitializer {
 			Generation.readZip(zip, classes);
 		}
 		// In development there are two folders: one for compiled Java, one for compiled Kotlin.
-		String botFolders = System.getProperty("botlab.botsDir", FOLDER.resolve("bots").toString());
-		for (String folder : botFolders.split(java.io.File.pathSeparator)) Generation.readFolder(Path.of(folder), classes);
+		Set<Path> botFolders = new LinkedHashSet<>();
+		String extra = System.getProperty("botlab.botsDir");
+		if (extra != null) {
+			for (String folder : extra.split(File.pathSeparator)) botFolders.add(Path.of(folder));
+		}
+		botFolders.add(ScriptFolder.PATH);
+		Map<String, String> sources = new HashMap<>();
+		for (Path folder : botFolders) {
+			Generation.readFolder(folder, classes);
+			Generation.readSources(folder, sources);
+		}
+		ScriptCompiler.Result compiled = ScriptCompiler.compile(sources, classes, BotLabLoader.class.getClassLoader());
+		// A script that worked before keeps its old version, so everything does. One that never worked is only left out.
+		if (compiled.broken().stream().anyMatch(loadedSources::contains)) throw new BrokenScripts(String.join("; ", compiled.problems()));
+		classes.putAll(compiled.classes());
 
 		Generation loader = new Generation(classes, BotLabLoader.class.getClassLoader());
 		BotRuntime.Factory factory = (BotRuntime.Factory) loader.loadClass(BotRuntime.Factory.ENTRY).getDeclaredConstructor().newInstance();
-		return factory.create(FOLDER, loader, loader.names());
+		BotRuntime created = factory.create(FOLDER, loader, loader.names());
+		problems = compiled.problems();
+		sources.keySet().removeAll(compiled.broken());
+		loadedSources = Set.copyOf(sources.keySet());
+		return created;
+	}
+
+	private static final class BrokenScripts extends Exception {
+		private BrokenScripts(String message) {
+			super(message);
+		}
 	}
 
 	/** Shows a message in the player's own chat. Nobody else sees it. */

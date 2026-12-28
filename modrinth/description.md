@@ -9,9 +9,14 @@ set up, write a first script and load it.
   game.
 - **Reload without restarting:** scripts, and most of BotLab itself, load again in the running game. If the new version
   can't load, the old one keeps going.
+- **No build tools:** `/bot new` makes a `.java` file in `botlab/bots`. BotLab compiles it in the game and names the line if
+  there's a mistake.
+- **Events and menus:** react to chat, damage, keys and block changes, read the sidebar, and click through menus.
+- **Several scripts at once:** one plays while others watch.
 - **Plays like a player:** normal keys, clicks and smooth camera turns. No flying, speed or seeing through walls.
 - **A panel** with what the script is doing, its counts and the rate per hour. Every run is logged.
-- **Bring your own scripts:** put compiled scripts in `botlab/bots` in your game folder and press F9. BotLab ships no
-  ready-made bots. Scripts written in Kotlin need the Fabric Language Kotlin mod.
+- **No ready-made bots:** you write the scripts, in Java. Kotlin works too, once built with the repository.
 
 **Many servers ban automation.** Use it in singleplayer, on your own server, or where the owner has said yes.
+
+Includes the [Eclipse Compiler for Java](https://github.com/eclipse-jdt/eclipse.jdt.core), under the Eclipse Public License 2.0.

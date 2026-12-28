@@ -8,6 +8,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -39,8 +42,8 @@ public final class BotLab implements BotRuntime, BotRuntime.Factory {
 	private static final String LAB_WORLD = "botlab";
 	/** Shared with our other mods, so only one of them plays at a time. */
 	private static final String LOCK = "pizzaspark:automation";
-	/** Kept in the system properties so it survives a reload. */
-	private static final String LAST_BOT = "botlab.lastBot";
+	/** What F8 starts again. Kept in the system properties so it survives a reload. */
+	private static final String LAST_BOTS = "botlab.lastBots";
 
 	private record Active(BotRun run, Game game, Stats stats) {
 	}
@@ -49,8 +52,9 @@ public final class BotLab implements BotRuntime, BotRuntime.Factory {
 	/** Classes that couldn't load because Kotlin isn't installed. */
 	private final Set<String> skipped = new TreeSet<>();
 	private Path folder;
-	@Nullable
-	private Active active;
+	/** In the order they were started. */
+	private final List<Active> running = new ArrayList<>();
+	private final Controls controls = new Controls();
 	private String lastEnd = "nothing has run yet";
 
 	@Override
@@ -77,9 +81,13 @@ public final class BotLab implements BotRuntime, BotRuntime.Factory {
 	}
 
 	@Override
-	@Nullable
-	public String getRunning() {
-		return active == null ? null : active.stats().getBot();
+	public List<String> getRunning() {
+		return running.stream().map(it -> it.stats().getBot()).toList();
+	}
+
+	@Override
+	public Set<String> getBots() {
+		return bots.keySet();
 	}
 
 	@Override
@@ -87,12 +95,12 @@ public final class BotLab implements BotRuntime, BotRuntime.Factory {
 		return switch (command) {
 			case "list" -> list();
 			case "start" -> start(argument);
-			case "stop" -> active == null ? "No bot is running." : stop("stopped");
-			case "toggle" -> active != null ? stop("stopped") : start(System.getProperty(LAST_BOT, ""));
+			case "stop" -> stopNamed(argument);
+			case "toggle" -> toggle();
 			case "status" -> status();
 			case "command" -> sendCommand(argument);
 			case "lab" -> openLab();
-			default -> "Unknown action. Use list, start <bot>, stop, status or reload.";
+			default -> "Unknown action. Use list, start <bot>, stop [bot], status, reload, new <name>, folder or watch.";
 		};
 	}
 
@@ -106,7 +114,7 @@ public final class BotLab implements BotRuntime, BotRuntime.Factory {
 		Bot bot = bots.get(name);
 		if (bot == null) return "No bot called \"" + name + "\". " + handle("list", "");
 		if (Minecraft.getInstance().player == null) return "Join a world first.";
-		if (active != null) stop("replaced");
+		running.stream().filter(it -> it.stats().getBot().equals(name)).findAny().ifPresent(it -> stop(it, "restarted"));
 		Object holder = share().putIfAbsent(LOCK, BotLabLoader.ID);
 		if (holder != null && !holder.equals(BotLabLoader.ID)) {
 			String other = FabricLoader.getInstance().getModContainer(holder.toString()).map(mod -> mod.getMetadata().getName()).orElse(holder.toString());
@@ -115,24 +123,37 @@ public final class BotLab implements BotRuntime, BotRuntime.Factory {
 		Stats stats = new Stats(name);
 		Game[] game = new Game[1];
 		BotRun run = new BotRun(it -> bot.play(game[0]));
-		game[0] = new Game(run, stats);
-		active = new Active(run, game[0], stats);
-		System.setProperty(LAST_BOT, name);
+		game[0] = new Game(run, stats, controls);
+		running.add(new Active(run, game[0], stats));
+		System.setProperty(LAST_BOTS, String.join(",", getRunning()));
 		return "Started " + name + ".";
 	}
 
-	private String stop(String reason) {
-		Active now = active;
-		if (now == null) return "";
-		now.run().stop(reason);
-		return finish(now, reason);
+	private String toggle() {
+		if (!running.isEmpty()) return stopAll("stopped");
+		return Arrays.stream(System.getProperty(LAST_BOTS, "").split(",")).map(this::start).collect(Collectors.joining("\n"));
+	}
+
+	private String stopNamed(String name) {
+		if (running.isEmpty()) return "No bot is running.";
+		if (name.isBlank()) return stopAll("stopped");
+		return running.stream().filter(it -> it.stats().getBot().equals(name)).findAny()
+				.map(it -> stop(it, "stopped")).orElse(name + " isn't running.");
+	}
+
+	private String stopAll(String reason) {
+		return List.copyOf(running).stream().map(it -> stop(it, reason)).collect(Collectors.joining("\n"));
+	}
+
+	private String stop(Active bot, String reason) {
+		bot.run().stop(reason);
+		return finish(bot, reason);
 	}
 
 	private String finish(Active ended, String reason) {
-		active = null;
-		ended.game().stopLooking();
-		ended.game().release();
-		if (BotLabLoader.ID.equals(share().get(LOCK))) share().remove(LOCK);
+		running.remove(ended);
+		ended.game().giveUpControls();
+		if (running.isEmpty() && BotLabLoader.ID.equals(share().get(LOCK))) share().remove(LOCK);
 		Stats stats = ended.stats();
 		lastEnd = stats.getBot() + " ended after " + stats.getTime() + ": " + reason;
 		log(stats, reason);
@@ -161,65 +182,77 @@ public final class BotLab implements BotRuntime, BotRuntime.Factory {
 
 	@Override
 	public void onTick() {
-		Active now = active;
-		if (now == null) return;
+		if (running.isEmpty()) return;
 		if (!Minecraft.getInstance().player.isAlive()) {
-			BotLabLoader.say(stop("died"));
+			BotLabLoader.say(stopAll("died"));
 			return;
 		}
-		now.run().step();
-		// The second check: something the script did may have stopped it already.
-		if (now.run().isEnded() && active == now) BotLabLoader.say(finish(now, describe(now)));
+		for (Active bot : List.copyOf(running)) {
+			// One script may have stopped another, itself, or left the world.
+			if (!running.contains(bot) || Minecraft.getInstance().player == null) continue;
+			bot.run().step();
+			if (bot.run().isEnded() && running.contains(bot)) BotLabLoader.say(finish(bot, describe(bot)));
+		}
 	}
 
-	private static String describe(Active ended) {
+	private String describe(Active ended) {
 		Throwable error = ended.run().getError();
 		if (error == null) return "finished";
 		if (error instanceof BotFailed) return error.getMessage();
 		if (needsKotlin(error)) return "This script is written in Kotlin. Install the Fabric Language Kotlin mod to run it";
 		BotLabLoader.LOG.error("Bot {} crashed", ended.stats().getBot(), error);
+		// The line in the script itself is what its author needs, not where in Minecraft it went wrong.
+		for (StackTraceElement at : error.getStackTrace()) {
+			if (bots.values().stream().anyMatch(bot -> at.getClassName().split("\\$")[0].equals(bot.getClass().getName()))) {
+				return "crashed at " + at.getFileName() + " line " + at.getLineNumber() + ": " + error;
+			}
+		}
 		return "crashed: " + error;
 	}
 
 	@Override
 	public void onFrame() {
-		if (active != null && Minecraft.getInstance().player != null) active.game().onFrame();
+		if (Minecraft.getInstance().player != null) running.forEach(it -> it.game().onFrame());
 	}
 
 	@Override
 	public void onChat(String text) {
-		if (active != null) active.game().onChatLine(text);
+		running.forEach(it -> it.game().onChatLine(text));
 	}
 
 	@Override
 	public void onKey(int key) {
-		if (active != null) active.game().onKeyPressed(key);
+		running.forEach(it -> it.game().onKeyPressed(key));
 	}
 
 	@Override
 	public void onBlockChange(BlockPos pos, BlockState before, BlockState after) {
-		if (active != null) active.game().onBlockChanged(pos, before, after);
+		running.forEach(it -> it.game().onBlockChanged(pos, before, after));
 	}
 
 	@Override
 	public void onHud(GuiGraphicsExtractor graphics) {
-		if (active != null) Overlay.draw(graphics, active.stats());
+		int y = 6;
+		for (Active bot : running) y += Overlay.draw(graphics, bot.stats(), y) + 4;
 	}
 
 	/** Kept in the run log, because on a server this is where a kick or ban message shows up. */
 	@Override
 	public void onDisconnect(@Nullable String reason) {
-		if (active != null) BotLabLoader.LOG.info(stop("disconnected: " + (reason == null ? "left the world" : reason)));
+		if (!running.isEmpty()) BotLabLoader.LOG.info(stopAll("disconnected: " + (reason == null ? "left the world" : reason)));
 	}
 
 	@Override
 	public void shutdown(String reason) {
-		if (active != null) stop(reason);
+		stopAll(reason);
 	}
 
 	private String status() {
-		if (active == null) return "No bot is running; " + lastEnd;
-		Stats stats = active.stats();
+		if (running.isEmpty()) return "No bot is running; " + lastEnd;
+		return running.stream().map(it -> describe(it.stats())).collect(Collectors.joining("\n"));
+	}
+
+	private static String describe(Stats stats) {
 		String counts = stats.getCounts().entrySet().stream().map(it -> it.getKey() + " " + it.getValue()).collect(Collectors.joining(", "));
 		return stats.getBot() + " for " + stats.getTime() + ": " + stats.getStatus() + ". " + counts;
 	}

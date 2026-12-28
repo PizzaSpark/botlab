@@ -59,6 +59,16 @@ public final class Generation extends ClassLoader {
 		}
 	}
 
+	/** Reads .java files from a folder and the folders in it, by their path inside it. */
+	public static void readSources(Path folder, Map<String, String> into) throws IOException {
+		if (!Files.isDirectory(folder)) return;
+		List<Path> files;
+		try (Stream<Path> found = Files.walk(folder)) {
+			files = found.filter(it -> it.getFileName().toString().endsWith(".java")).toList();
+		}
+		for (Path file : files) into.put(folder.relativize(file).toString().replace('\\', '/'), Files.readString(file));
+	}
+
 	private static String className(String path) {
 		return path.substring(0, path.length() - ".class".length()).replace('/', '.');
 	}

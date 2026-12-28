@@ -10,10 +10,13 @@ A client-side Fabric mod for Minecraft Java Edition **26.3**. [Read the docs](ht
   game.
 - **Reload without restarting:** scripts, and most of BotLab itself, load again in the running game. If the new version
   can't load, the old one keeps going.
+- **No build tools:** `/bot new` makes a `.java` file in `botlab/bots`. BotLab compiles it in the game and names the line if
+  there's a mistake.
+- **Events and menus:** react to chat, damage, keys and block changes, read the sidebar, and click through menus.
+- **Several scripts at once:** one plays while others watch.
 - **Plays like a player:** normal keys, clicks and smooth camera turns. No flying, speed or seeing through walls.
 - **A panel** with what the script is doing, its counts and the rate per hour. Every run is logged.
-- **Bring your own scripts:** put compiled scripts in `botlab/bots` in your game folder and press F9. BotLab ships no
-  ready-made bots.
+- **No ready-made bots:** you write the scripts, in Java. Kotlin works too, once built with the repository.
 - **Made for AI agents too:** [AGENTS.md](AGENTS.md) shows a coding agent how to write a script, load it and test it in
   your running game.
 - **Control from a terminal** when you run the game from this repository, with `botctl.py`.
@@ -42,4 +45,5 @@ Fabric Loader 0.20.1+ and Fabric API. Scripts written in Kotlin also need Fabric
 
 ## License
 
-MIT
+MIT. The jar includes the [Eclipse Compiler for Java](https://github.com/eclipse-jdt/eclipse.jdt.core), under the
+Eclipse Public License 2.0.

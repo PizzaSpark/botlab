@@ -11,11 +11,22 @@ ready-made bots. The repository has one small example.
 - Minecraft **26.3** with Fabric Loader 0.20.1 or newer
 - Fabric API
 - Fabric Language Kotlin, only for scripts written in Kotlin
-- Java 25, to build it
 
-## Run it
+## Make a script
 
-To write scripts, work from the repository: it has the example and builds your code. Clone the [repository](https://github.com/PizzaSpark/botlab), then start the game from it:
+No build tools needed. BotLab compiles your scripts inside the game.
+
+1. Put BotLab and Fabric API in your `mods` folder, start the game and join a world.
+2. Type `/bot new hello`. This makes `HelloBot.java` in `botlab/bots` in your game folder.
+3. Press **F9** to load it, then type `/bot start hello`.
+
+Type `/bot folder` to open the folder. Edit the file in any text editor, save it and press **F9** again. With
+`/bot watch` on, saving is enough. [Your first script](/docs/first-script) shows what to write.
+
+## Run the example
+
+The [repository](https://github.com/PizzaSpark/botlab) has a full example, and suggests code as you type if you open it in
+an editor like IntelliJ. It needs Java 25. Clone it, then start the game from it:
 
 ```sh
 ./gradlew runClient
@@ -40,9 +51,13 @@ Your character walks to each item and picks it up. The panel in the corner shows
 | Do this | To |
 | --- | --- |
 | `/bot list` | See your scripts |
-| `/bot start <name>` | Start one. Only one runs at a time |
-| `/bot stop` or **F8** | Stop it. F8 again restarts the last one |
+| `/bot start <name>` | Start one. Several can run, but only one can use the controls |
+| `/bot stop <name>` | Stop one. Without a name, it stops all |
+| **F8** | Stop all. F8 again restarts them |
 | `/bot status` | See what it has done |
 | `/bot reload` or **F9** | Load your changes |
+| `/bot new <name>` | Make a new script |
+| `/bot folder` | Open your scripts folder |
+| `/bot watch` | Reload whenever you save a script, until you turn it off or close the game |
 
 Both keys can be changed in Minecraft's Controls.

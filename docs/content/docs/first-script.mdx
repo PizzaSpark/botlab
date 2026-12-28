@@ -52,7 +52,14 @@ The code reads top to bottom. Calls such as `walkNear` pause the script until th
 
 ## Where scripts go
 
-Put them in `src/examples/java` or `src/examples/kotlin`, or keep them outside the repository in your own folder. To do
+Put `.java` files in `botlab/bots` in your game folder, then press **F9** in the game. `/bot new miner` makes a file to
+start from, and `/bot folder` opens the folder. Scripts can use each other, and folders inside it work too.
+
+If there's a mistake, the chat names the file and the line.
+
+## Work from the repository
+
+Scripts written in Kotlin must be built, which the repository does for you. It also gets you suggestions in your editor. Put them in `src/examples/java` or `src/examples/kotlin`, or keep them outside the repository in your own folder. To do
 that, create `scripts.local.properties` next to `build.gradle`:
 
 ```properties
@@ -61,7 +68,7 @@ bots=../my-bots
 
 That folder can hold both `.java` and `.kt` files.
 
-## Load it
+Compile them with:
 
 ```sh
 ./gradlew reloadable
@@ -69,9 +76,7 @@ That folder can hold both `.java` and `.kt` files.
 
 Then press **F9** in the game. No restart needed.
 
-## Use it in your normal game
-
-The downloaded mod has no scripts in it. To add yours:
+To use them in your normal game:
 
 1. Run `./gradlew scriptsJar`.
 2. Copy `build/my-scripts.jar` into `botlab/bots` in your game folder.

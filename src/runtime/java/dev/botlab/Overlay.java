@@ -21,7 +21,8 @@ final class Overlay {
 	private Overlay() {
 	}
 
-	static void draw(GuiGraphicsExtractor graphics, Stats stats) {
+	/** Draws one bot's panel and returns how tall it is. */
+	static int draw(GuiGraphicsExtractor graphics, Stats stats, int y) {
 		Font font = Minecraft.getInstance().font;
 		List<Row> rows = new ArrayList<>();
 		stats.getCounts().forEach((label, count) -> {
@@ -36,7 +37,6 @@ final class Overlay {
 		width += 16;
 		int height = 34 + rows.size() * 11;
 		int x = 6;
-		int y = 6;
 		graphics.fill(x, y, x + width, y + height, PANEL);
 		graphics.fill(x, y, x + 2, y + height, ACCENT);
 		graphics.text(font, title, x + 9, y + 6, ACCENT);
@@ -47,5 +47,6 @@ final class Overlay {
 			graphics.text(font, row.value(), x + width - 7 - font.width(row.value()), rowY, TEXT);
 			rowY += 11;
 		}
+		return height;
 	}
 }

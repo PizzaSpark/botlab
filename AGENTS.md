@@ -10,6 +10,7 @@ Most requests are "write me a bot". You rarely need to change BotLab itself for 
 
 | Path | What | To apply a change |
 | --- | --- | --- |
+| `botlab/bots` in the game folder (`run/` here) | Plain `.java` scripts, compiled in the game | Reload, no Gradle |
 | `src/examples/java`, `src/examples/kotlin` | Example scripts | Reload |
 | The folder named by `bots=` in `scripts.local.properties` | The user's own scripts, `.java` and `.kt` (optional, never committed) | Reload |
 | `src/runtime/java/dev/botlab` | Everything scripts can do. **`Game.java` is the script API** | Reload |
@@ -53,7 +54,7 @@ Rules that aren't obvious from the code:
 - **Every loop must pause**, with `tick()`, `waitTicks()`, `waitFor()` or any method marked "Waits". The game stands still
   while a script thinks, and a script that runs for 5 seconds without pausing is stopped.
 - **Reading Minecraft directly is fine.** `game.mc`, `game.getPlayer()` and `game.getLevel()` are Minecraft's own objects.
-- **Changing something directly needs `game.onGame(() -> ...)`**, such as clicking in a menu or opening a screen. Scripts
+- **Changing something directly needs `game.onGame(() -> ...)`**, such as opening a screen. Scripts
   run on their own thread, and those actions only work on the game's.
 - **Look things up again after a pause.** A block or item may be gone by then.
 - **Don't catch `BotStopped`**, or `RuntimeException` around a pause. It's how a script is stopped. Clean up in `finally`.
@@ -62,6 +63,8 @@ Rules that aren't obvious from the code:
 - **Use `throw game.fail("...")`** when the script can't go on. The player sees the message.
 - Classes must be public, with a public constructor without parameters. Names must be unique.
 - Don't start threads.
+- **Only one script can use the controls** (walking, aiming, clicking, keys, items). Others can run beside it, but only
+  watch, chat and count.
 
 Minecraft 26.x isn't obfuscated, so names in the game's jar are the real ones. **Look names up instead of guessing**: much
 has been renamed since the versions you may know. `./gradlew genSources` writes readable sources.
@@ -73,7 +76,7 @@ Needs Java 25.
 ```sh
 ./gradlew reloadable           # compile scripts and src/runtime
 ./gradlew test                 # unit tests, no game needed
-./gradlew runClientGameTest    # plays a real world, about a minute
+./gradlew runClientGameTest    # plays a real world, about a minute. BOTLAB_TEST=files runs one part
 ./gradlew build                # the jar, in build/libs
 ```
 
