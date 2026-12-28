@@ -199,4 +199,43 @@ class RuntimeTest {
 		}
 		return cost.get(goal);
 	}
+
+	@Test
+	void eventsWaitForTheScriptAndHandlersNeverOverlap() {
+		Events events = new Events();
+		Events.Kind<String> chat = events.new Kind<>();
+		List<String> heard = new ArrayList<>();
+		chat.happened("before anyone listens");
+		chat.handle(line -> {
+			heard.add("start " + line);
+			if (line.equals("a")) {
+				chat.happened("during");
+				events.deliver(); // what a pause inside a handler does
+			}
+			heard.add("end " + line);
+		});
+		chat.happened("a");
+		chat.happened("b");
+		assertEquals(List.of(), heard);
+		events.deliver();
+		assertEquals(List.of("start a", "end a", "start b", "end b"), heard);
+		events.deliver();
+		assertEquals(List.of("start during", "end during"), heard.subList(4, 6));
+	}
+
+	@Test
+	void aFailingHandlerEndsTheScriptAndLaterEventsStillWork() {
+		Events events = new Events();
+		Events.Kind<Integer> kind = events.new Kind<>();
+		List<Integer> seen = new ArrayList<>();
+		kind.handle(it -> {
+			if (it == 1) throw new BotFailed("one");
+			seen.add(it);
+		});
+		kind.happened(1);
+		kind.happened(2);
+		org.junit.jupiter.api.Assertions.assertThrows(BotFailed.class, events::deliver);
+		events.deliver();
+		assertEquals(List.of(2), seen);
+	}
 }

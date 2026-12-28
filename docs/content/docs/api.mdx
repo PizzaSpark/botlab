@@ -27,6 +27,50 @@ In Kotlin, a `get` or `set` method is a property: `getFeet()` is `feet`, and `se
 | `droppedItems(radius)` | Items on the ground, nearest first |
 | `getFeet()` | The block space you're standing in |
 
+## Players and mobs
+
+| Call | What it does |
+| --- | --- |
+| `players(radius)` | Other players, nearest first. On many servers this includes characters run by the server |
+| `mobs(radius)` | Animals, monsters, villagers and other mobs, nearest first |
+| `entities(Sheep.class, radius)` | Anything of one kind, nearest first |
+| `canSee(entity)` | Whether no blocks are in between |
+| `getTarget()` | The player or mob under your crosshair, or null |
+
+## Chat
+
+| Call | What it does |
+| --- | --- |
+| `chat(text)` | Sends a chat message that everyone sees |
+| `command("home")` | Runs a server command |
+| `waitForChat(ticks, line -> ...)` | **Waits** for a new line that matches, and returns it. Null if none came |
+
+## Events
+
+Set these up at the start of `play()`, then keep your loop going as usual.
+
+| Call | Runs when |
+| --- | --- |
+| `onChat(line -> ...)` | A line appears in chat, from a player or the server |
+| `onDamage(amount -> ...)` | You lose health. Two points are one heart |
+| `onKey(InputConstants.KEY_G, () -> ...)` | You press that key, unless a menu or chat is open |
+| `onBlockChange(change -> ...)` | A block changes. It has `pos()`, `before()` and `after()` |
+
+```java
+game.onChat(line -> {
+    if (line.contains("restarting")) throw game.fail("The server is restarting");
+});
+game.onDamage(amount -> game.stats.add("Damage", Math.round(amount)));
+
+while (true) {
+    // your script
+    game.tick();
+}
+```
+
+Events reach you when your script pauses, so they never interrupt it halfway. An event may use anything a script can,
+including calls that wait. The next event comes when it's done.
+
 ## Moving and aiming
 
 | Call | What it does |
@@ -47,8 +91,10 @@ In Kotlin, a `get` or `set` method is a property: `getFeet()` is `feet`, and `se
 
 | Call | What it does |
 | --- | --- |
-| `press(Move.FORWARD, Move.LEFT)` | Holds exactly these movement keys, until you change it |
+| `press(Move.FORWARD, Move.SPRINT)` | Holds exactly these movement keys, until you change it. Also `BACK`, `LEFT`, `RIGHT`, `JUMP` and `SNEAK` |
 | `holdAttack(true)` | Holds the left mouse button, or lets go |
+| `holdUse(true)` | Holds the right mouse button, to eat or draw a bow, or lets go |
+| `use()` | **Waits.** Right-clicks once, wherever you're looking |
 | `release()` | Lets go of everything |
 
 ## Items
@@ -57,6 +103,9 @@ In Kotlin, a `get` or `set` method is a property: `getFeet()` is `feet`, and `se
 | --- | --- |
 | `count(item)`, `getFreeSlots()`, `getItems()` | What you carry |
 | `hold(item)` | **Waits.** Puts an item in your hand. Returns false if you have none |
+| `selectSlot(1)` | **Waits.** Switches to a hotbar slot, 1 to 9 |
+| `drop(wholeStack)` | **Waits.** Drops one of the item in your hand, or all of it |
+| `swapHands()` | **Waits.** Swaps what's in your two hands |
 | `open(pos)`, `close()` | **Waits.** Walks to a chest and opens it, or closes it |
 | `deposit(stack -> ...)` | **Waits.** Shift-clicks matching stacks into the open chest. Returns how many items moved |
 
@@ -66,7 +115,7 @@ Scripts can read anything from Minecraft directly. To change something BotLab ha
 menu, wrap it in `onGame`:
 
 ```java
-game.onGame(() -> game.getPlayer().connection.sendCommand("home"));
+game.onGame(() -> game.mc.gui.setScreen(null));
 ```
 
 Scripts run on their own thread, taking turns with the game. `onGame` runs that one line on the game's side.

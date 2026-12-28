@@ -15,6 +15,7 @@ Most requests are "write me a bot". You rarely need to change BotLab itself for 
 | `src/runtime/java/dev/botlab` | Everything scripts can do. **`Game.java` is the script API** | Reload |
 | `src/main/java/dev/botlab/loader` | The permanent hooks into Minecraft | Restart the game |
 | `src/test`, `src/gametest` | Unit tests, and a test that plays a real world | |
+| `src/testscripts` | Scripts only the game test loads. Check new `Game` methods here | |
 | `docs/` | The docs site (Vite, TanStack Start, Fumadocs). It has its own `AGENTS.md` | |
 
 ## Write a script
@@ -56,6 +57,8 @@ Rules that aren't obvious from the code:
   run on their own thread, and those actions only work on the game's.
 - **Look things up again after a pause.** A block or item may be gone by then.
 - **Don't catch `BotStopped`**, or `RuntimeException` around a pause. It's how a script is stopped. Clean up in `finally`.
+- **Events run at the script's next pause**, on its own thread: `onChat`, `onDamage`, `onKey`, `onBlockChange`. Set them up
+  once, before the loop. They may wait and may fail the script.
 - **Use `throw game.fail("...")`** when the script can't go on. The player sees the message.
 - Classes must be public, with a public constructor without parameters. Names must be unique.
 - Don't start threads.

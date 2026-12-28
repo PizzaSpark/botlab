@@ -14,14 +14,18 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.DisconnectionDetails;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.block.state.BlockState;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -38,6 +42,8 @@ public final class BotLabLoader implements ClientModInitializer {
 	@Nullable
 	private static BotRuntime runtime;
 	private static int generation;
+	/** Whether BotLab itself is writing to chat. Scripts don't hear that, or one could answer itself forever. */
+	private static boolean talking;
 
 	@Override
 	public void onInitializeClient() {
@@ -54,6 +60,10 @@ public final class BotLabLoader implements ClientModInitializer {
 		});
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(ID, "overlay"),
 				(graphics, delta) -> guard("overlay", it -> it.onHud(graphics)));
+		ClientReceiveMessageEvents.CHAT.register((message, signed, sender, type, time) -> onChat(message));
+		ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
+			if (!overlay) onChat(message);
+		});
 		ClientPlayConnectionEvents.DISCONNECT.register((listener, mc) -> {
 			DisconnectionDetails details = listener.getConnection().getDisconnectionDetails();
 			guard("disconnect", it -> it.onDisconnect(details == null ? null : details.reason().getString()));
@@ -80,6 +90,22 @@ public final class BotLabLoader implements ClientModInitializer {
 	/** Called by the mixin for every drawn frame. */
 	public static void onFrame() {
 		guard("frame", BotRuntime::onFrame);
+	}
+
+	private static void onChat(Component message) {
+		if (talking || !isBotRunning()) return;
+		String text = ChatFormatting.stripFormatting(message.getString());
+		guard("chat", it -> it.onChat(text));
+	}
+
+	/** Called by the mixin. Keys typed into a menu or the chat box don't count. */
+	public static void onKey(int key) {
+		if (isBotRunning() && Minecraft.getInstance().gui.screen() == null) guard("key", it -> it.onKey(key));
+	}
+
+	/** Called by the mixin. */
+	public static void onBlockChange(BlockPos pos, BlockState before, BlockState after) {
+		if (isBotRunning()) guard("block change", it -> it.onBlockChange(pos.immutable(), before, after));
 	}
 
 	public static String command(String name, String argument) {
@@ -131,7 +157,13 @@ public final class BotLabLoader implements ClientModInitializer {
 	/** Shows a message in the player's own chat. Nobody else sees it. */
 	public static void say(String text) {
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.player != null) mc.player.sendSystemMessage(Component.literal("[BotLab] " + text));
+		if (mc.player == null) return;
+		talking = true;
+		try {
+			mc.player.sendSystemMessage(Component.literal("[BotLab] " + text));
+		} finally {
+			talking = false;
+		}
 	}
 
 	/** A mistake in reloadable code must never crash the game: drop the runtime and wait for a fixed one. */

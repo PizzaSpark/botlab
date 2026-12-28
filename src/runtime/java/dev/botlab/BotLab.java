@@ -23,11 +23,13 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import org.jspecify.annotations.Nullable;
@@ -182,6 +184,21 @@ public final class BotLab implements BotRuntime, BotRuntime.Factory {
 	@Override
 	public void onFrame() {
 		if (active != null && Minecraft.getInstance().player != null) active.game().onFrame();
+	}
+
+	@Override
+	public void onChat(String text) {
+		if (active != null) active.game().onChatLine(text);
+	}
+
+	@Override
+	public void onKey(int key) {
+		if (active != null) active.game().onKeyPressed(key);
+	}
+
+	@Override
+	public void onBlockChange(BlockPos pos, BlockState before, BlockState after) {
+		if (active != null) active.game().onBlockChanged(pos, before, after);
 	}
 
 	@Override

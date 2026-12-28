@@ -4,6 +4,8 @@ import java.nio.file.Path;
 import java.util.Set;
 
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.state.BlockState;
 import org.jspecify.annotations.Nullable;
 
 /** The reloadable part of BotLab, as the loader sees it. All calls happen on the game thread. */
@@ -17,6 +19,14 @@ public interface BotRuntime {
 	void onFrame();
 
 	void onHud(GuiGraphicsExtractor graphics);
+
+	/** Any line that appears in chat, without colors. */
+	void onChat(String text);
+
+	/** A key the player pressed while playing, as one of InputConstants.KEY_... */
+	void onKey(int key);
+
+	void onBlockChange(BlockPos pos, BlockState before, BlockState after);
 
 	void onDisconnect(@Nullable String reason);
 

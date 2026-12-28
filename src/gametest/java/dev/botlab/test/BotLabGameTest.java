@@ -1,5 +1,6 @@
 package dev.botlab.test;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.botlab.loader.BotLabLoader;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -7,6 +8,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ObjectShare;
 import net.minecraft.client.Options;
+import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.Items;
 
@@ -68,7 +70,67 @@ public class BotLabGameTest implements FabricClientGameTest {
 			game.waitTicks(20);
 			String status = bot("status", "");
 			expect("gives up when walled in: " + status, status.contains("No way to walk"));
+
+			testHands();
+			testEvents();
 		}
+	}
+
+	private void testHands() {
+		run("fill " + pos(-8, 0, -8) + " " + pos(8, 4, 8) + " air");
+		run("kill @e[type=!player]");
+		run("clear @a");
+		run("tp @a " + pos(0, 0, 0) + " 0 0");
+		run("item replace entity @a hotbar.2 with diamond 5");
+		run("item replace entity @a hotbar.4 with snowball 3");
+		run("item replace entity @a hotbar.5 with golden_apple");
+		run("summon pig " + pos(0, 0, 2) + " {NoAI:1b}");
+		run("summon sheep " + pos(0, 0, 7) + " {NoAI:1b}");
+		run("fill " + pos(-3, 0, 5) + " " + pos(3, 3, 5) + " stone");
+		game.waitTicks(20);
+		bot("start", "handstest");
+		game.waitFor(mc -> !BotLabLoader.isBotRunning(), 600);
+		String status = bot("status", "");
+		expect("mobs, chat, keys and hands: " + status, status.contains("finished"));
+	}
+
+	private void testEvents() {
+		run("effect clear @a");
+		run("tp @a " + pos(0, 0, 0));
+		game.waitTicks(10);
+		bot("start", "eventstest");
+		game.waitTicks(5);
+		run("say ping");
+		game.waitTicks(30);
+		expectCount("answers chat, and hears its answer once", "Pong 1");
+		// "ping" and "pong". Its own say() isn't a line, or it would answer itself forever.
+		expectCount("doesn't hear itself talking", "Lines 2");
+		run("damage @p 4 generic");
+		game.waitTicks(10);
+		expectCount("notices damage", "Damage 4");
+		run("setblock " + pos(2, 0, 0) + " gold_block");
+		game.waitTicks(5);
+		run("setblock " + pos(2, 0, 0) + " air");
+		game.waitTicks(5);
+		expectCount("notices a new block", "Gold 1");
+		expectCount("and when it's gone", "Gold gone 1");
+		game.getInput().pressKey(InputConstants.KEY_G);
+		game.waitTicks(5);
+		expectCount("notices a key", "Key 1");
+		game.setScreen(() -> new ChatScreen("", false));
+		game.getInput().pressKey(InputConstants.KEY_G);
+		game.waitTicks(5);
+		game.setScreen(() -> null);
+		expectCount("ignores typing in chat", "Key 1");
+		run("say quit");
+		game.waitFor(mc -> !BotLabLoader.isBotRunning(), 100);
+		String status = bot("status", "");
+		expect("a handler can end the script: " + status, status.contains("told to quit"));
+	}
+
+	private void expectCount(String what, String count) {
+		String status = bot("status", "");
+		expect(what + ": " + status, (status + ",").contains(count + ","));
 	}
 
 	private void dropDiamonds() {

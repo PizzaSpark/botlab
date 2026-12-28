@@ -1,10 +1,15 @@
 package dev.botlab;
 
+import java.util.ArrayDeque;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Queue;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.function.ToDoubleFunction;
@@ -12,14 +17,19 @@ import java.util.stream.StreamSupport;
 
 import dev.botlab.loader.BotLabLoader;
 import dev.botlab.loader.PlayerActions;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.Slot;
@@ -29,6 +39,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -83,6 +94,8 @@ public final class Game {
 	/** Waits one game tick (1/20 second). Every loop needs this or another waiting call. */
 	public void tick() {
 		run.tick();
+		checkHealth();
+		events.deliver();
 	}
 
 	/** Waits this many ticks. */
@@ -117,6 +130,95 @@ public final class Game {
 		});
 	}
 
+	// ------------------------------------------------------------ chat
+
+	/** Sends a chat message. Everyone sees it. */
+	public void chat(String message) {
+		if (message.isBlank()) return;
+		if (message.length() > 256) throw fail("Chat messages can't be longer than 256 characters");
+		onGame(() -> getPlayer().connection.sendChat(message));
+	}
+
+	/** Runs a server command, such as "home". The slash is optional. */
+	public void command(String command) {
+		onGame(() -> getPlayer().connection.sendCommand(command.startsWith("/") ? command.substring(1) : command));
+	}
+
+	/** Waits for a new line in chat that matches, for at most this many ticks. Null if none came. */
+	@Nullable
+	public String waitForChat(int ticks, Predicate<String> matches) {
+		Queue<String> lines = new ArrayDeque<>();
+		listening.add(lines);
+		try {
+			for (int i = 0; i <= ticks; i++) {
+				if (i > 0) tick();
+				for (String line = lines.poll(); line != null; line = lines.poll()) {
+					if (matches.test(line)) return line;
+				}
+			}
+			return null;
+		} finally {
+			listening.remove(lines);
+		}
+	}
+
+	// ------------------------------------------------------------ events
+	//
+	// Set these up at the start of play(). They run on the script's side, at its next pause, so a
+	// handler may do anything the script may, waiting included. Other events wait until it's done.
+
+	private final Events events = new Events();
+	private final Events.Kind<String> chatLines = events.new Kind<>();
+	private final Events.Kind<Float> damage = events.new Kind<>();
+	private final Events.Kind<Integer> keys = events.new Kind<>();
+	private final Events.Kind<BlockChange> blockChanges = events.new Kind<>();
+	/** One queue for each {@link #waitForChat} going on. Compared by identity, since two can be equal. */
+	private final Set<Queue<String>> listening = Collections.newSetFromMap(new IdentityHashMap<>());
+	private float health = Float.NaN;
+
+	/** Runs this for every new line in chat, from players or the server, without colors. */
+	public void onChat(Consumer<String> handler) {
+		chatLines.handle(handler);
+	}
+
+	/** Runs this when the player loses health, with how much. Two points are one heart. */
+	public void onDamage(Consumer<Float> handler) {
+		health = getPlayer().getHealth();
+		damage.handle(handler);
+	}
+
+	/** Runs this when you press a key, such as InputConstants.KEY_G. Not while a menu or chat is open. */
+	public void onKey(int key, Runnable handler) {
+		keys.handle(pressed -> {
+			if (pressed == key) handler.run();
+		});
+	}
+
+	/** Runs this when a block in the loaded world changes, whoever changed it. */
+	public void onBlockChange(Consumer<BlockChange> handler) {
+		blockChanges.handle(handler);
+	}
+
+	private void checkHealth() {
+		if (!damage.hasHandlers()) return;
+		float now = getPlayer().getHealth();
+		if (now < health) damage.happened(health - now);
+		health = now;
+	}
+
+	void onChatLine(String text) {
+		listening.forEach(lines -> lines.add(text));
+		chatLines.happened(text);
+	}
+
+	void onKeyPressed(int key) {
+		keys.happened(key);
+	}
+
+	void onBlockChanged(BlockPos pos, BlockState before, BlockState after) {
+		if (blockChanges.hasHandlers()) blockChanges.happened(new BlockChange(pos, before, after));
+	}
+
 	// ------------------------------------------------------------ world
 
 	/** The block at a position. */
@@ -147,12 +249,38 @@ public final class Game {
 
 	/** Items on the ground, nearest first. */
 	public List<ItemEntity> droppedItems(double radius) {
+		return entities(ItemEntity.class, radius);
+	}
+
+	/** Other players, nearest first. On many servers, some characters run by the server count as players too. */
+	public List<Player> players(double radius) {
+		return entities(Player.class, radius);
+	}
+
+	/** Animals, monsters, villagers and other mobs, nearest first. */
+	public List<Mob> mobs(double radius) {
+		return entities(Mob.class, radius);
+	}
+
+	/** Anything of one kind, nearest first, such as {@code entities(Sheep.class, 16)}. Never the player itself. */
+	public <T extends Entity> List<T> entities(Class<T> kind, double radius) {
 		LocalPlayer player = getPlayer();
 		return StreamSupport.stream(getLevel().entitiesForRendering().spliterator(), false)
-				.filter(ItemEntity.class::isInstance).map(ItemEntity.class::cast)
-				.filter(item -> item.isAlive() && item.distanceTo(player) < radius)
-				.sorted(Comparator.comparingDouble(item -> item.distanceTo(player)))
+				.filter(kind::isInstance).map(kind::cast)
+				.filter(it -> it != player && it.isAlive() && it.distanceTo(player) < radius)
+				.sorted(Comparator.comparingDouble(it -> it.distanceTo(player)))
 				.toList();
+	}
+
+	/** Whether the player has a clear line to it, with no blocks in between. */
+	public boolean canSee(Entity entity) {
+		return getPlayer().hasLineOfSight(entity);
+	}
+
+	/** The player, mob or other entity under the crosshair, or null if none is in reach. */
+	@Nullable
+	public Entity getTarget() {
+		return mc.hitResult instanceof EntityHitResult hit ? hit.getEntity() : null;
 	}
 
 	/** The middle of a block space. */
@@ -238,7 +366,18 @@ public final class Game {
 
 	/** Holds or lets go of the attack key (left click). */
 	public void holdAttack(boolean down) {
-		mc.options.keyAttack.setDown(down);
+		set(mc.options.keyAttack, down);
+	}
+
+	/** Holds or lets go of the use key (right click), to eat, draw a bow or keep placing. */
+	public void holdUse(boolean down) {
+		set(mc.options.keyUse, down);
+	}
+
+	/** Waits. Right-clicks once with whatever is in hand, wherever the crosshair is. */
+	public void use() {
+		onGame(() -> ((PlayerActions) mc).botlab$use());
+		tick();
 	}
 
 	/** Waits. Right-clicks a block with whatever is in hand. False if something is in the way. */
@@ -292,6 +431,26 @@ public final class Game {
 		});
 		tick();
 		return player.getMainHandItem().is(item);
+	}
+
+	/** Waits. Switches to a hotbar slot, 1 to 9 like the number keys. */
+	public void selectSlot(int slot) {
+		if (slot < 1 || slot > 9) throw fail("Hotbar slots go from 1 to 9, not " + slot);
+		onGame(() -> getPlayer().getInventory().setSelectedSlot(slot - 1));
+		tick();
+	}
+
+	/** Waits. Drops one of the item in hand, or the whole stack. */
+	public void drop(boolean wholeStack) {
+		onGame(() -> mc.gameMode.dropItem(getPlayer(), wholeStack));
+		tick();
+	}
+
+	/** Waits. Swaps what's in the two hands. */
+	public void swapHands() {
+		onGame(() -> getPlayer().connection.send(new ServerboundPlayerActionPacket(
+				ServerboundPlayerActionPacket.Action.SWAP_ITEM_WITH_OFFHAND, BlockPos.ZERO, Direction.DOWN)));
+		waitTicks(3);
 	}
 
 	/** Waits. Walks to a chest, barrel or similar and opens it. */
@@ -422,17 +581,26 @@ public final class Game {
 
 	private void press(Set<Move> keys) {
 		Options options = mc.options;
-		options.keyUp.setDown(keys.contains(Move.FORWARD));
-		options.keyDown.setDown(keys.contains(Move.BACK));
-		options.keyLeft.setDown(keys.contains(Move.LEFT));
-		options.keyRight.setDown(keys.contains(Move.RIGHT));
-		options.keyJump.setDown(keys.contains(Move.JUMP));
+		set(options.keyUp, keys.contains(Move.FORWARD));
+		set(options.keyDown, keys.contains(Move.BACK));
+		set(options.keyLeft, keys.contains(Move.LEFT));
+		set(options.keyRight, keys.contains(Move.RIGHT));
+		set(options.keyJump, keys.contains(Move.JUMP));
+		set(options.keyShift, keys.contains(Move.SNEAK));
+		set(options.keySprint, keys.contains(Move.SPRINT));
+	}
+
+	/** Some keys can be set to "toggle" in Minecraft's options. Those flip on every press and ignore letting go. */
+	private static void set(KeyMapping key, boolean down) {
+		if (key.isDown() == down) return;
+		key.setDown(down);
+		if (key.isDown() != down) key.setDown(true);
 	}
 
 	/** Lets go of every key. */
 	public void release() {
 		press();
 		holdAttack(false);
-		mc.options.keyUse.setDown(false);
+		holdUse(false);
 	}
 }

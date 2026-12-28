@@ -37,6 +37,10 @@ sourceSets {
 		}
 		compileClasspath += sourceSets.runtime.output + sourceSets.main.output + sourceSets.main.compileClasspath
 	}
+	// Scripts that only the game test loads, to check what scripts can do.
+	testscripts {
+		compileClasspath += sourceSets.runtime.output + sourceSets.main.output + sourceSets.main.compileClasspath
+	}
 	test {
 		compileClasspath += sourceSets.runtime.output
 		runtimeClasspath += sourceSets.runtime.output
@@ -71,7 +75,9 @@ loom {
 	runs.configureEach {
 		// In development the game reads the freshly compiled classes, so compiling and reloading is enough.
 		vmArg "-Dbotlab.runtimeDir=${classesOf('java', 'runtime')}"
-		vmArg "-Dbotlab.botsDir=${classesOf('java', 'bots')}${File.pathSeparator}${classesOf('kotlin', 'bots')}"
+		def scripts = [classesOf('java', 'bots'), classesOf('kotlin', 'bots')]
+		if (name == "clientGameTest") scripts << classesOf('java', 'testscripts')
+		vmArg "-Dbotlab.botsDir=${scripts.join(File.pathSeparator)}"
 		vmArg "-Dbotlab.control=true"
 		programArgs "--width", "1280", "--height", "720"
 	}
@@ -79,6 +85,9 @@ loom {
 
 tasks.matching { it.name in ["runClient", "runClientGameTest"] }.configureEach {
 	dependsOn "runtimeClasses", "botsClasses"
+}
+tasks.matching { it.name == "runClientGameTest" }.configureEach {
+	dependsOn "testscriptsClasses"
 }
 
 // Starts the built jar in a normal (non-development) game, to check what players will get.
